@@ -81,6 +81,8 @@ flutter build windows --release
 
 Inno Setup 脚本 `installer/KgdDesk.iss`，配合 `installer/build_setup.ps1` 收集 payload 并替换版本号，产物为 `dist/KgdDesk-<version>-Setup.exe`。**本仓库当前安装包即 1.7.5。**
 
+脚本里的工具链路径按开发机约定（`D:\kgd_ws\tools\...`），换机器构建时改 `build_setup.ps1` 顶部两行（`$Root`、`ISCC.exe` 路径）即可。
+
 ## 安装与卸载
 
 | 位置 | 内容 |
