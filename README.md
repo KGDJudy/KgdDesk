@@ -20,16 +20,20 @@ KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, 
 
 ![更新说明](docs/screenshots/release-notes-4.21.jpg)
 
+Windows 被控端设置页（虚拟显示器与分辨率）：
+
+![Windows 被控端 · 显示设置](docs/screenshots/windows-settings-display.png)
+
 ## 子项目
 
 | 目录 | 说明 | 平台 | 状态 |
 | --- | --- | --- | --- |
 | [`harmony-client/`](harmony-client/README.md) | 鸿蒙版客户端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | HarmonyOS 手机 / 平板 | 已开源 |
-| [`windows-client/`](windows-client/README.md) | Windows 客户端 / 被控端（含虚拟显示器 VDD） | Windows | 待上传（占位说明） |
+| [`windows-client/`](windows-client/README.md) | Windows 客户端 / 被控端（含虚拟显示器 VDD） | Windows | 已开源 |
 | [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 待上传（占位说明） |
 | `kaihong-client/` | 鸿蒙 PC 客户端 / 被控端 | KaihongOS / HarmonyOS PC | 规划中 |
 
-当前仓库已开放 **鸿蒙版客户端**；Windows 与 macOS 客户端目录已建好占位说明，代码整理后陆续提交。
+当前仓库已开放 **鸿蒙版客户端** 与 **Windows 被控端**；macOS 客户端目录已建好占位说明，代码整理后陆续提交。
 
 ## 鸿蒙版客户端能力概览
 
@@ -42,15 +46,30 @@ KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, 
 - 鼠标 / 键盘 / 文本输入、双指缩放平移、剪切板文本同步、文件传输
 - 一键导出 `KgdDesk-diagnostic-Harmony-<时间戳>.txt` 诊断日志
 
+## Windows 被控端能力概览
+
+- 虚拟显示器（ZakoVDD）：按需建屏、可设为主显示器，分辨率与刷新率可指定，无头机器也能出完整桌面
+- 控制端可切换物理屏 / 虚拟屏，登录响应即携带完整显示器列表
+- 60 / 90 / 120 fps 建屏，会话内刷新率只升不降，不被控制端的动态降帧拖回 60Hz
+- 硬件编解码（NVENC / AMF / QSV）的 H.264 / H.265，单遍编码、一帧 VBV 码控
+- DXGI 采集，访问丢失时原地重建采集器，不重启视频服务
+- 鼠标 / 键盘 / 文本注入、剪切板文本同步、文件传输，兼容自建 ID / 中继服务器
+- 日志工具：允许导出开关、一键导出、删除历史日志
+
 ## 构建
 
-见 [鸿蒙版客户端构建说明](harmony-client/README.md#构建)。
+- 鸿蒙版客户端：[harmony-client/README.md](harmony-client/README.md#构建)
+- Windows 被控端：[windows-client/README.md](windows-client/README.md#构建)
 
 ## 致谢
 
 本项目的鸿蒙版客户端主要以「芝麻远控」（[oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发，在此感谢「芝麻远控」作者 **oliverhy** 的大力支持与协助。
 
 The HarmonyOS client is mainly a recompilation and secondary development based on “芝麻远控” (StarRustDesk by oliverhy) and the original RustDesk. Special thanks to oliverhy for the great support and assistance.
+
+本项目的 Windows 被控端主要以 **Foundation Sunshine**（[AlkaidLab/foundation-sunshine](https://github.com/AlkaidLab/foundation-sunshine)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发，其编解码链路、低延迟编码参数与虚拟显示器方案（ZakoVDD，[qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)）为本次改动提供了主要参考。
+
+The Windows host is mainly a recompilation and secondary development based on Foundation Sunshine and the original RustDesk.
 
 ## 许可证
 

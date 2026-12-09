@@ -18,16 +18,20 @@ In-app release notes (newest version on top):
 
 ![Release notes](docs/screenshots/release-notes-4.21.jpg)
 
+Windows host settings (virtual display and resolution):
+
+![Windows host · display settings](docs/screenshots/windows-settings-display.png)
+
 ## Sub-projects
 
 | Directory | Description | Platform | Status |
 | --- | --- | --- | --- |
 | [`harmony-client/`](harmony-client/README.md) | HarmonyOS client (ArkTS/ArkUI + C++ NAPI + Rust core) | HarmonyOS phones / tablets | Released |
-| [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Placeholder, code coming |
+| [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Released |
 | [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Placeholder, code coming |
 | `kaihong-client/` | HarmonyOS PC client / host | KaihongOS / HarmonyOS PC | Planned |
 
-The **HarmonyOS client** is the first sub-project published here. The Windows and macOS directories already contain placeholder notes; their code will be uploaded as it gets organized.
+The **HarmonyOS client** and the **Windows host** are published here. The macOS directory contains a placeholder note; its code will be uploaded as it gets organized.
 
 ## HarmonyOS client highlights
 
@@ -42,11 +46,14 @@ The **HarmonyOS client** is the first sub-project published here. The Windows an
 
 ## Build
 
-See the [HarmonyOS client build instructions](harmony-client/README.md#构建).
+- HarmonyOS client: [harmony-client/README.md](harmony-client/README.md#构建)
+- Windows host: [windows-client/README.md](windows-client/README.md#构建)
 
 ## Acknowledgements
 
 The HarmonyOS client is mainly a recompilation and secondary development based on "芝麻远控" ([oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Special thanks to **oliverhy**, the author of 芝麻远控, for the great support and assistance.
+
+The Windows host is mainly a recompilation and secondary development based on [Foundation Sunshine](https://github.com/AlkaidLab/foundation-sunshine) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Its codec pipeline, low-latency encoding parameters and virtual display approach (ZakoVDD, [qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)) served as the main reference for this work.
 
 ## License
 
