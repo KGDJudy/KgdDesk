@@ -1,0 +1,15 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const page=fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/pages/RemotePage.ets'),'utf8');
+const widget=fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/widget/RemoteGlassMenu.ets'),'utf8');
+const method=name=>{const start=page.indexOf('\n  '+name+'(');assert(start>=0,name);return page.slice(start,page.indexOf('\n  }',start)+4);};
+const group=method('buildUnifiedControlItems'),button=method('buildControlCategoryButton');
+assert(group.includes('this.buildControlCategoryButton(category, vertical)'));
+assert(!group.includes('remoteKeyboardShortcutToggle')&&!group.includes('Divider().vertical'));
+assert(!button.includes('this.toggleRemoteKeyboard()'),'keyboard button opens compact submenu, not IME');
+assert(button.includes('this.toggleControlMenu(category)'));
+assert(widget.includes("'修饰键'")&&widget.includes("'功能键'")&&widget.includes("'更多按键'"));
+assert(method('handleGlassMenuAction').includes("case 'softKeyboard': this.toggleRemoteKeyboard()"));
+assert(method('buildKeyboardShortcutOverlay').includes('this.setFloatingPanelCollapsed(true, false)'));
+assert(method('buildKeyboardLauncher').includes('this.toggleRemoteKeyboard()'));
+console.log('PASS keyboard menu entry: prototype single button, paged popup, retained standalone keyboard and floating shortcuts');

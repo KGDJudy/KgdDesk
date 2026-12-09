@@ -1,0 +1,17 @@
+[target.aarch64-unknown-linux-ohos]
+linker = "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/bin/aarch64-unknown-linux-ohos-clang"
+ar = "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/bin/llvm-ar"
+rustflags = [
+    "-C", "link-arg=--target=aarch64-linux-ohos",
+    "-C", "link-arg=--sysroot=/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/sysroot",
+    "-C", "link-arg=-L/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/lib/aarch64-linux-ohos",
+    "-C", "link-arg=-lc++_static",
+    "-C", "link-arg=-lc++abi",
+]
+
+[env]
+LIBCLANG_PATH = "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/lib"
+KCP_SYS_EXTRA_HEADER_PATH = "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/sysroot/usr/include:/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/sysroot/usr/include/aarch64-linux-ohos"
+CC_aarch64-unknown-linux-ohos = "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/bin/aarch64-unknown-linux-ohos-clang"
+AR_aarch64-unknown-linux-ohos = "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/bin/llvm-ar"
+CFLAGS_aarch64-unknown-linux-ohos = "--sysroot=/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/sysroot --target=aarch64-linux-ohos"

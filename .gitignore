@@ -1,0 +1,12 @@
+**/oh_modules/
+**/node_modules/
+**/build/
+**/.hvigor/
+**/dist/
+**/.sign/
+**/*.hap
+**/*.log
+**/entry/src/main/rust/target/
+**/local.properties
+**/build-profile.json5
+.DS_Store

@@ -1,0 +1,7 @@
+{
+  "layered-image":
+  {
+    "background" : "$media:kgddesk_background",
+    "foreground" : "$media:kgddesk_foreground"
+  }
+}

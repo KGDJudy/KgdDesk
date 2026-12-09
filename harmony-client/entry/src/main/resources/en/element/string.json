@@ -1,0 +1,112 @@
+{
+  "string": [
+    {
+      "name": "permission_voice_call_reason",
+      "value": "Used for voice calls you initiate and the remote user accepts. Capture may continue in the background during the call, and stops when you hang up or the system stops the background task."
+    },
+    {
+      "name": "module_desc",
+      "value": "KgdDesk - Remote Desktop Client"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Remote Desktop Application"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "KgdDesk"
+    },
+    {
+      "name": "app_name",
+      "value": "KgdDesk"
+    },
+    {
+      "name": "tab_connection",
+      "value": "Connection"
+    },
+    {
+      "name": "tab_server",
+      "value": "Server"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Settings"
+    },
+    {
+      "name": "remote_id_hint",
+      "value": "Remote ID"
+    },
+    {
+      "name": "connect",
+      "value": "Connect"
+    },
+    {
+      "name": "disconnect",
+      "value": "Disconnect"
+    },
+    {
+      "name": "start_service",
+      "value": "Start Service"
+    },
+    {
+      "name": "stop_service",
+      "value": "Stop Service"
+    },
+    {
+      "name": "device_id",
+      "value": "Device ID"
+    },
+    {
+      "name": "password",
+      "value": "Password"
+    },
+    {
+      "name": "online",
+      "value": "Online"
+    },
+    {
+      "name": "offline",
+      "value": "Offline"
+    },
+    {
+      "name": "download_new_version",
+      "value": "Download new version"
+    },
+    {
+      "name": "no_devices",
+      "value": "No devices"
+    },
+    {
+      "name": "connecting",
+      "value": "Connecting..."
+    },
+    {
+      "name": "connected",
+      "value": "Connected"
+    },
+    {
+      "name": "connection_failed",
+      "value": "Connection failed"
+    },
+    {
+      "name": "recent",
+      "value": "Recent"
+    },
+    {
+      "name": "address_book",
+      "value": "Address Book"
+    },
+    {
+      "name": "favorites",
+      "value": "Favorites"
+    },
+    {
+      "name": "permission_microphone_reason",
+      "value": "Used for voice calls you initiate and the remote user accepts."
+    },
+    {
+      "name": "permission_background_remote_session_reason",
+      "value": "Keep an active remote desktop session connected when the screen is off or the app is in the background"
+    }
+  ]
+}

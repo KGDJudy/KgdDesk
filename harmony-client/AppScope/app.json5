@@ -1,0 +1,12 @@
+{
+  "app": {
+    "bundleName": "com.kgd.kgddesk",
+    "vendor": "example",
+    "versionCode": 4210000,
+    "versionName": "4.21",
+    "buildVersion": "1",
+    "cloudFileSyncEnabled": true,
+    "icon": "$media:kgddesk_app_icon_1024",
+    "label": "$string:app_name"
+  }
+}

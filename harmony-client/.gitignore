@@ -1,0 +1,25 @@
+/node_modules
+/oh_modules
+/local.properties
+/build-profile.json5
+/.idea
+/.agents
+/.codex
+/.codex-*
+**/build
+/.hvigor
+/experiments/sunshine/.generated/
+/experiments/sunshine/peer/target/
+/experiments/sunshine/**/__pycache__/
+/entry/src/sunshineTest/resources/
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+/signing
+*.log
+# Private remote-desktop screenshots used only for submenu visual QA.
+/design/remote-submenus-20261013/device-*.png
+/design/remote-submenus-20261013/final-*.png
