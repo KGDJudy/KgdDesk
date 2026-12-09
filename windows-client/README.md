@@ -126,7 +126,7 @@ KgdDesk.exe --log-tools=clear   # 删除历史日志
 
 ## 目录结构
 
-源码沿用 RustDesk 的工程结构整理，README 与界面截图先行提交：
+源码为本项目实际使用的 RustDesk 1.7.5 工作树快照（含全部本地改动），`libs/hbb_common` 已由子模块改为内置源码，克隆后可直接编译：
 
 ```text
 windows-client/
@@ -137,6 +137,8 @@ windows-client/
 ├── installer/      安装包脚本（KgdDesk.iss / build_setup.ps1）
 └── docs/           构建部署说明
 ```
+
+主要本地改动集中在 `src/display_output.rs`（虚拟显示器输出与多显示器拓扑）、`src/zako_vdd.rs`（ZakoVDD 驱动）、`src/gamepad.rs` 与 `src/vigem_manager.rs`（手柄直通）、`src/server/`（切屏、帧率与编码参数）、`flutter/lib/desktop/`（设置页）。上游原始 README 保留为 `README.upstream.md`。
 
 ## 致谢
 
