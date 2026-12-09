@@ -23,10 +23,11 @@ KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, 
 | 目录 | 说明 | 平台 | 状态 |
 | --- | --- | --- | --- |
 | [`harmony-client/`](harmony-client/README.md) | 鸿蒙版客户端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | HarmonyOS 手机 / 平板 | 已开源 |
-| `windows-host/` | Windows 被控端（含虚拟显示器 VDD） | Windows | 整理中 |
-| `kaihong-host/` | 鸿蒙 PC 被控端 | KaihongOS / HarmonyOS PC | 整理中 |
+| [`windows-client/`](windows-client/README.md) | Windows 客户端 / 被控端（含虚拟显示器 VDD） | Windows | 待上传（占位说明） |
+| [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 待上传（占位说明） |
+| `kaihong-client/` | 鸿蒙 PC 客户端 / 被控端 | KaihongOS / HarmonyOS PC | 规划中 |
 
-当前仓库先开放 **鸿蒙版客户端**，其余两个被控端整理完成后陆续放入。
+当前仓库已开放 **鸿蒙版客户端**；Windows 与 macOS 客户端目录已建好占位说明，代码整理后陆续提交。
 
 ## 鸿蒙版客户端能力概览
 
