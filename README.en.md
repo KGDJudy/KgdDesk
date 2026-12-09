@@ -1,0 +1,57 @@
+# KgdDesk Remote Desktop Suite
+
+English | [简体中文](README.md)
+
+KgdDesk is a self-hosted remote desktop suite covering a HarmonyOS phone/tablet client, a Windows client/host, and a macOS client/host. It is built for game streaming, everyday remote control, and on-site troubleshooting.
+
+## Screenshots
+
+Vertical connection-info panel in game mode (8.93 MB/s, 71.6 fps, direct TCP, hardware decoding):
+
+![Game mode with vertical connection-info panel](docs/screenshots/game-mode-vertical-panel.jpg)
+
+Horizontal connection-info panel docked to the bottom edge of the screen as a single row:
+
+![Horizontal connection-info panel](docs/screenshots/remote-desktop-horizontal-panel.jpg)
+
+In-app release notes (newest version on top):
+
+![Release notes](docs/screenshots/release-notes-4.21.jpg)
+
+## Sub-projects
+
+| Directory | Description | Platform | Status |
+| --- | --- | --- | --- |
+| [`harmony-client/`](harmony-client/README.md) | HarmonyOS client (ArkTS/ArkUI + C++ NAPI + Rust core) | HarmonyOS phones / tablets | Released |
+| [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Placeholder, code coming |
+| [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Placeholder, code coming |
+| `kaihong-client/` | HarmonyOS PC client / host | KaihongOS / HarmonyOS PC | Planned |
+
+The **HarmonyOS client** is the first sub-project published here. The Windows and macOS directories already contain placeholder notes; their code will be uploaded as it gets organized.
+
+## HarmonyOS client highlights
+
+- Connects to RustDesk-compatible remote IDs; supports custom ID / relay / API servers and a server key
+- H.264 / H.265 / VP9 hardware decoding; adaptive resolution is sent as the phone's real screen resolution (no 2x upscaling)
+- Frame rate can be locked to a ceiling; in game mode it follows the user setting (60 / 90 / 120)
+- Multiple remote displays with switching, plus a per-device "use virtual display as remote screen" switch
+- Game mode: virtual gamepad, on-screen key layout and editing, performance-first mode, link diagnostics
+- Connection-info panel: speed, fps, requested fps, latency, bitrate, codec, decoder, route, etc.; draggable and can dock to all four screen edges, switchable between horizontal and vertical layouts with layout-specific default position, and configurable visible items
+- Mouse, hardware/virtual keyboard, text input, pinch zoom and pan, clipboard text sync, file transfer
+- One-tap export of `KgdDesk-diagnostic-Harmony-<timestamp>.txt` diagnostic logs
+
+## Build
+
+See the [HarmonyOS client build instructions](harmony-client/README.md#构建).
+
+## Acknowledgements
+
+The HarmonyOS client is mainly a recompilation and secondary development based on "芝麻远控" ([oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Special thanks to **oliverhy**, the author of 芝麻远控, for the great support and assistance.
+
+## License
+
+No license has been selected yet. Add a license before publishing this project publicly.
+
+## Disclaimer
+
+This project is a personal tool provided "as is", with no guarantee of usability or security. Use remote control features only on devices you own or are explicitly authorized to access.

@@ -1,5 +1,7 @@
 # KgdDesk 远程控制软件
 
+[English](README.en.md) | 简体中文
+
 KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端与鸿蒙 PC 被控端，面向游戏串流、日常远控和现场排障场景。
 
 KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, a Windows host, and a HarmonyOS PC host.
