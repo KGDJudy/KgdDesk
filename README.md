@@ -2,11 +2,13 @@
 
 [English](README.en.md) | 简体中文
 
-KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端与鸿蒙 PC 被控端，面向游戏串流、日常远控和现场排障场景。
+KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端、macOS 客户端与鸿蒙 PC 被控端，面向游戏串流、日常远控和现场排障场景。
 
-KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, a Windows host, and a HarmonyOS PC host.
+KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, a Windows host, a macOS client, and a HarmonyOS PC host.
 
 ## 界面预览
+
+### 鸿蒙手机 / 平板控制端
 
 竖排连接信息浮窗 · 游戏模式（8.93 MB/s、71.6 fps、直连 TCP、硬解）：
 
@@ -20,11 +22,21 @@ KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, 
 
 ![更新说明](docs/screenshots/release-notes-4.21.jpg)
 
-Windows 被控端设置页（虚拟显示器与分辨率）：
+### Windows 被控端
 
-![Windows 被控端 · 显示设置](docs/screenshots/windows-settings-display.png)
+**显示** —— 虚拟显示器（ZakoVDD v0.18.2）状态与检查更新 / 卸载、分辨率（720p / 1080p / 1440p / 2160p）与刷新率（60 / 90 / 120 / 144Hz）、显示器配置：
 
-## macOS 客户端界面（macOS）
+<img src="docs/screenshots/windows-settings-display.png" width="760" alt="Windows 被控端 · 显示设置（虚拟显示器与分辨率）">
+
+**关于 · 日志工具** —— 允许导出开关、一键导出诊断日志、删除历史日志（含文件数与总体积）：
+
+<img src="docs/screenshots/windows-settings-about-log-tools.png" width="620" alt="Windows 被控端 · 关于与日志工具">
+
+**输入与外设** —— 手柄直通（ViGEmBus 驱动状态）、触控板速度等：
+
+<img src="docs/screenshots/windows-settings-input-gamepad.png" width="680" alt="Windows 被控端 · 输入与外设（手柄）">
+
+### macOS 客户端（v2.0.4）
 
 KgdDesk macOS 客户端 v2.0.4 设置界面：
 

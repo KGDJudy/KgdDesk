@@ -6,6 +6,8 @@ KgdDesk is a self-hosted remote desktop suite covering a HarmonyOS phone/tablet 
 
 ## Screenshots
 
+### HarmonyOS phone / tablet client
+
 Vertical connection-info panel in game mode (8.93 MB/s, 71.6 fps, direct TCP, hardware decoding):
 
 ![Game mode with vertical connection-info panel](docs/screenshots/game-mode-vertical-panel.jpg)
@@ -18,11 +20,21 @@ In-app release notes (newest version on top):
 
 ![Release notes](docs/screenshots/release-notes-4.21.jpg)
 
-Windows host settings (virtual display and resolution):
+### Windows host
 
-![Windows host · display settings](docs/screenshots/windows-settings-display.png)
+**Display** — virtual display (ZakoVDD v0.18.2) status with check-for-update / uninstall, resolution (720p / 1080p / 1440p / 2160p) and refresh rate (60 / 90 / 120 / 144 Hz), display configuration:
 
-## macOS client UI (macOS)
+<img src="docs/screenshots/windows-settings-display.png" width="760" alt="Windows host · display settings (virtual display and resolution)">
+
+**About · log tools** — allow-export switch, one-tap diagnostic log export, and history log cleanup (with file count and total size):
+
+<img src="docs/screenshots/windows-settings-about-log-tools.png" width="620" alt="Windows host · about and log tools">
+
+**Input & peripherals** — gamepad passthrough (ViGEmBus driver status), touchpad speed, etc.:
+
+<img src="docs/screenshots/windows-settings-input-gamepad.png" width="680" alt="Windows host · input and peripherals (gamepad)">
+
+### macOS client (v2.0.4)
 
 Settings screens of KgdDesk for macOS v2.0.4:
 
@@ -63,6 +75,16 @@ The **HarmonyOS client**, the **Windows host** and the **macOS client** are publ
 - Connection-info panel: speed, fps, requested fps, latency, bitrate, codec, decoder, route, etc.; draggable and can dock to all four screen edges, switchable between horizontal and vertical layouts with layout-specific default position, and configurable visible items
 - Mouse, hardware/virtual keyboard, text input, pinch zoom and pan, clipboard text sync, file transfer
 - One-tap export of `KgdDesk-diagnostic-Harmony-<timestamp>.txt` diagnostic logs
+
+## Windows host highlights
+
+- Virtual display (ZakoVDD): created on demand, can be made the primary display, resolution and refresh rate selectable — a full desktop even on headless machines
+- The controlling side can switch between physical and virtual displays; the display list is delivered with the login response
+- 60 / 90 / 120 fps display modes; refresh rate only goes up within a session and is never dragged back to 60 Hz by the client's dynamic fps reduction
+- Hardware H.264 / H.265 encoding (NVENC / AMF / QSV) with single-pass, one-frame-VBV rate control
+- DXGI capture; on access loss the capturer is rebuilt in place instead of restarting the video service
+- Mouse / keyboard / text injection, clipboard text sync, file transfer, compatible with self-hosted ID / relay servers
+- Log tools: allow-export switch, one-tap export, history log cleanup
 
 ## Build
 
