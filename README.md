@@ -40,7 +40,7 @@ KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, 
 
 KgdDesk macOS 客户端 v2.0.4 设置界面：
 
-关于页（版本 / 构建时间 / 设备 ID / 导出日志）：
+关于页（版本 / 构建时间 / 导出日志，设备 ID 与指纹已隐藏）：
 
 ![macOS 关于页](docs/screenshots/macos-settings-about.png)
 
@@ -92,6 +92,7 @@ KgdDesk macOS 客户端 v2.0.4 设置界面：
 
 - 鸿蒙版客户端：[harmony-client/README.md](harmony-client/README.md#构建)
 - Windows 被控端：[windows-client/README.md](windows-client/README.md#构建)
+- macOS 客户端：[macos-client/README.md](macos-client/README.md#从源码构建)
 
 ## 致谢
 

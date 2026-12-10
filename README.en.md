@@ -38,7 +38,7 @@ In-app release notes (newest version on top):
 
 Settings screens of KgdDesk for macOS v2.0.4:
 
-About page (version, build time, device ID, log export):
+About page (version, build time, log export; device ID and fingerprint masked):
 
 ![macOS about page](docs/screenshots/macos-settings-about.png)
 
@@ -90,6 +90,7 @@ The **HarmonyOS client**, the **Windows host** and the **macOS client** are publ
 
 - HarmonyOS client: [harmony-client/README.md](harmony-client/README.md#构建)
 - Windows host: [windows-client/README.md](windows-client/README.md#构建)
+- macOS client: [macos-client/README.md](macos-client/README.md#从源码构建)
 
 ## Acknowledgements
 
