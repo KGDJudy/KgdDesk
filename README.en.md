@@ -22,6 +22,26 @@ Windows host settings (virtual display and resolution):
 
 ![Windows host · display settings](docs/screenshots/windows-settings-display.png)
 
+## macOS client UI (macOS)
+
+Settings screens of KgdDesk for macOS v2.0.4:
+
+About page (version, build time, device ID, log export):
+
+![macOS about page](docs/screenshots/macos-settings-about.png)
+
+Input & devices: keyboard mode, swap mouse buttons, pointer speed, gamepad passthrough and stick dead zone:
+
+![macOS input and devices](docs/screenshots/macos-settings-input.png)
+
+Display: render mode (GPU texture / CPU software), scaling filter, default display mode:
+
+![macOS display settings](docs/screenshots/macos-settings-display.png)
+
+Display: default codec (auto / VP8 / VP9 / AV1 / H264 / H265) and other default options:
+
+![macOS codec settings](docs/screenshots/macos-settings-codec.png)
+
 ## Sub-projects
 
 | Directory | Description | Platform | Status |

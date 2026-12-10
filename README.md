@@ -24,6 +24,26 @@ Windows 被控端设置页（虚拟显示器与分辨率）：
 
 ![Windows 被控端 · 显示设置](docs/screenshots/windows-settings-display.png)
 
+## macOS 客户端界面（macOS）
+
+KgdDesk macOS 客户端 v2.0.4 设置界面：
+
+关于页（版本 / 构建时间 / 设备 ID / 导出日志）：
+
+![macOS 关于页](docs/screenshots/macos-settings-about.png)
+
+输入与设备：键盘模式、鼠标左右键交换、指针速度、手柄直通与摇杆死区：
+
+![macOS 输入与设备](docs/screenshots/macos-settings-input.png)
+
+显示：渲染模式（GPU 纹理 / CPU 软件）、画面缩放滤波、默认显示方式：
+
+![macOS 显示设置](docs/screenshots/macos-settings-display.png)
+
+显示：默认编解码（自动 / VP8 / VP9 / AV1 / H264 / H265）与其它默认选项：
+
+![macOS 编解码设置](docs/screenshots/macos-settings-codec.png)
+
 ## 子项目
 
 | 目录 | 说明 | 平台 | 状态 |
