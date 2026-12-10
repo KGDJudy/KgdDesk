@@ -86,6 +86,30 @@ The **HarmonyOS client**, the **Windows host** and the **macOS client** are publ
 - Mouse / keyboard / text injection, clipboard text sync, file transfer, compatible with self-hosted ID / relay servers
 - Log tools: allow-export switch, one-tap export, history log cleanup
 
+### Windows client (controlling side)
+
+The same installer also works as a controller — the remote-view page and toolbar reuse RustDesk's UI and protocol implementation, so the machine can drive other hosts as soon as it is installed.
+
+- Connects to any RustDesk-compatible remote ID; custom ID / relay / API servers and server key supported, direct connection first with relay fallback
+- Windowed and full-screen remote view, toolbar shortcuts, multi-display sessions with switching between physical and virtual displays
+- Text clipboard sync and two-way file transfer
+- Keyboard and mouse input injected into the peer; both sides share the same input mapping
+- Interoperates with the HarmonyOS client and macOS end, either side can control the other
+## macOS client / host highlights
+
+The macOS end is client and host in one: it can connect to other RustDesk-compatible IDs and let this Mac be controlled from a HarmonyOS phone or a Windows machine. Flutter UI with capture, codecs, protocol and input injection in Rust, using VideoToolbox.
+
+- Connects to RustDesk-compatible remote ID / relay / API servers with a custom server key; direct connection first, relay fallback
+- H.265 preferred with fallback to H.264 / VP9 / AV1 / VP8 per peer capability; GPU texture rendering with automatic fallback to software rendering; smooth or sharp scaling filter
+- Optional frame-rate ceiling; actual output is bounded by local decoding capability instead of queuing latency
+- Audio: system-audio loopback via ScreenCaptureKit (48 kHz stereo) on the host side, falling back to the microphone when loopback is unavailable; Opus encoded
+- Input: `1:1` physical and `Map` character keyboard modes (use Map when the host uses Chinese / Japanese IMEs), swap mouse buttons, invert wheel, pointer speed — all applied immediately
+- Gamepad passthrough: buttons, sticks and triggers forwarded as-is; 8% default stick dead zone, adjustable
+- Text clipboard sync and two-way file transfer
+- Diagnostics: log switch, one-tap masked log export, and history log cleanup on the About page
+- Known limits: Intel `x86_64` single-arch build (Apple silicon runs via Rosetta), not notarized by Apple, no virtual display on the host side yet
+
+
 ## Build
 
 - HarmonyOS client: [harmony-client/README.md](harmony-client/README.md#构建)
@@ -97,6 +121,8 @@ The **HarmonyOS client**, the **Windows host** and the **macOS client** are publ
 The HarmonyOS client is mainly a recompilation and secondary development based on "芝麻远控" ([oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Special thanks to **oliverhy**, the author of 芝麻远控, for the great support and assistance.
 
 The Windows host is mainly a recompilation and secondary development based on [Foundation Sunshine](https://github.com/AlkaidLab/foundation-sunshine) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Its codec pipeline, low-latency encoding parameters and virtual display approach (ZakoVDD, [qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)) served as the main reference for this work.
+
+The macOS client is mainly a recompilation and secondary development based on [moonlight-macos-enhanced](https://github.com/skyhua0224/moonlight-macos-enhanced) and the original [RustDesk](https://github.com/rustdesk/rustdesk): UI organization, settings grouping and streaming experience follow the former, while the protocol, capture/encode pipeline and core capabilities come from the latter.
 
 ## License
 

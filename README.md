@@ -88,6 +88,30 @@ KgdDesk macOS 客户端 v2.0.4 设置界面：
 - 鼠标 / 键盘 / 文本注入、剪切板文本同步、文件传输，兼容自建 ID / 中继服务器
 - 日志工具：允许导出开关、一键导出、删除历史日志
 
+### Windows 客户端（控制端）能力概览
+
+同一个安装包同时具备控制端能力：`远程页 + 工具栏` 这套界面与协议实现沿用 RustDesk，装上就能反向控制别的机器。
+
+- 连接任意 RustDesk 兼容的远程 ID，支持自建 ID / 中继 / API 服务器与 Server Key，直连优先、失败自动走中继
+- 远程页窗口化与全屏切换、工具栏快捷操作，多显示器会话可在物理屏与虚拟屏之间切换
+- 文本剪贴板同步与双向文件传输
+- 键盘 / 鼠标操作注入到对端，控制端与被控端共用同一套输入映射
+- 与鸿蒙版客户端、macOS 端互通，可互相控制
+
+## macOS 客户端 / 被控端能力概览
+
+macOS 端客户端与被控端合一：既能连别人的 RustDesk 兼容 ID，也能让这台 Mac 被鸿蒙手机 / Windows 端控制。界面 Flutter，采集、编解码、协议与输入注入在 Rust 层，走 VideoToolbox。
+
+- 连接兼容 RustDesk 的远程 ID、中继与 API 服务器，可填自建服务器与 Server Key；直连优先，失败自动走中继
+- 画面 H.265 优先，按对端能力回退 H.264 / VP9 / AV1 / VP8；GPU 纹理渲染，写入失败自动退回软件渲染；支持平滑 / 清晰两种缩放滤波
+- 帧率可锁定上限，实际输出受本机解码能力约束，不为凑帧堆积延迟
+- 声音：被控端用 ScreenCaptureKit 抓系统声音回环（48 kHz 立体声），拿不到回环时退回麦克风；Opus 编码
+- 键鼠：`1:1 传输` 与 `Map` 字符两种键盘模式（被控端用中文 / 日文输入法需选 Map）、交换左右键、反转滚轮、指针速度，均即时生效
+- 手柄直通：按键 / 摇杆 / 扳机原样转发，摇杆死区默认 8% 可调
+- 文本剪贴板同步、双向文件传输
+- 诊断：关于页日志开关、一键导出脱敏日志、清除历史日志
+- 已知限制：发布包为 Intel `x86_64` 单架构（Apple 芯片走 Rosetta），未做 Apple 公证，被控端暂不支持虚拟显示器
+
 ## 构建
 
 - 鸿蒙版客户端：[harmony-client/README.md](harmony-client/README.md#构建)
@@ -103,6 +127,10 @@ The HarmonyOS client is mainly a recompilation and secondary development based o
 本项目的 Windows 被控端主要以 **Foundation Sunshine**（[AlkaidLab/foundation-sunshine](https://github.com/AlkaidLab/foundation-sunshine)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发，其编解码链路、低延迟编码参数与虚拟显示器方案（ZakoVDD，[qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)）为本次改动提供了主要参考。
 
 The Windows host is mainly a recompilation and secondary development based on Foundation Sunshine and the original RustDesk.
+
+本项目的 macOS 客户端主要以「moonlight-macos-enhanced」（[skyhua0224/moonlight-macos-enhanced](https://github.com/skyhua0224/moonlight-macos-enhanced)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发：界面组织、设置项划分与串流体验参考前者，协议、采集编码链路与核心能力来自后者。
+
+The macOS client is mainly a recompilation and secondary development based on "moonlight-macos-enhanced" and the original RustDesk.
 
 ## 许可证
 
