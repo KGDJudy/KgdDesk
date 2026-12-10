@@ -94,7 +94,7 @@ The same installer also works as a controller — the remote-view page and toolb
 - Windowed and full-screen remote view, toolbar shortcuts, multi-display sessions with switching between physical and virtual displays
 - Text clipboard sync and two-way file transfer
 - Keyboard and mouse input injected into the peer; both sides share the same input mapping
-- Interoperates with the HarmonyOS client and macOS end, either side can control the other
+- Interoperates with the HarmonyOS client and macOS end, either side can control the other (HarmonyOS host-side capability not yet implemented)
 ## macOS client / host highlights
 
 The macOS end is client and host in one: it can connect to other RustDesk-compatible IDs and let this Mac be controlled from a HarmonyOS phone or a Windows machine. Flutter UI with capture, codecs, protocol and input injection in Rust, using VideoToolbox.
