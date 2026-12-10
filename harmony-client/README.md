@@ -7,6 +7,20 @@ KgdDesk 鸿蒙版客户端，运行于 HarmonyOS 手机与平板，用于连接 
 - 当前版本：`4.21`（versionCode `4210000`）
 - 包名：`com.kgd.kgddesk`，入口 `EntryAbility`
 
+## 界面预览
+
+游戏模式下的竖排连接信息浮窗（8.93 MB/s、71.6 fps、直连 TCP、硬解）：
+
+![游戏模式与竖排连接信息浮窗](docs/screenshots/game-mode-vertical-panel.jpg)
+
+横排连接信息浮窗贴屏幕底部单行显示：
+
+![横排连接信息浮窗](docs/screenshots/remote-desktop-horizontal-panel.jpg)
+
+应用内更新说明（按版本倒序，最新在上）：
+
+![更新说明](docs/screenshots/release-notes-4.21.jpg)
+
 ## 功能特性
 
 - **远程连接**：兼容 RustDesk 协议的远程 ID，支持自建 ID 服务器、中继服务器、API 服务器与 Server Key
