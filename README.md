@@ -28,7 +28,7 @@ KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, 
 
 <img src="docs/screenshots/windows-settings-display.png" width="760" alt="Windows 被控端 · 显示设置（虚拟显示器与分辨率）">
 
-**关于 · 日志工具** —— 允许导出开关、一键导出诊断日志、删除历史日志（含文件数与总体积）：
+**关于 · 日志工具** —— 允许导出开关、一键导出诊断日志、删除历史日志（含文件数与总体积）；设备 ID 与指纹已隐藏：
 
 <img src="docs/screenshots/windows-settings-about-log-tools.png" width="620" alt="Windows 被控端 · 关于与日志工具">
 

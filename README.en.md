@@ -26,7 +26,7 @@ In-app release notes (newest version on top):
 
 <img src="docs/screenshots/windows-settings-display.png" width="760" alt="Windows host · display settings (virtual display and resolution)">
 
-**About · log tools** — allow-export switch, one-tap diagnostic log export, and history log cleanup (with file count and total size):
+**About · log tools** — allow-export switch, one-tap diagnostic log export, and history log cleanup (with file count and total size); device ID and fingerprint masked:
 
 <img src="docs/screenshots/windows-settings-about-log-tools.png" width="620" alt="Windows host · about and log tools">
 
