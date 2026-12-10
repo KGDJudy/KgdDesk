@@ -1,37 +1,153 @@
-# macOS 客户端 · KgdDesk macOS Client（占位说明）
+<div align="center">
 
-本目录用于存放 KgdDesk 的 macOS 端代码（客户端 / 被控端）。**代码尚未上传，此文件为占位说明。**
+# KgdDesk for macOS
 
-## 规划范围
+**KgdDesk macOS 客户端 / 被控端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-- macOS 被控端：屏幕采集（ScreenCaptureKit）、硬件编码（VideoToolbox）、辅助功能与输入注入权限引导
-- 客户端：连接 RustDesk 兼容的远程 ID，多显示器切换、缩放平移、键鼠与剪切板
-- 与鸿蒙版客户端的协议互通：`TestDelay` / `SwitchDisplay` / `CaptureDisplays` / `Misc.toggle_virtual_display` 等
-- 帧率与码率策略：锁定帧率上限、低码率高画质档位、延迟与链路诊断
+![Version](https://img.shields.io/badge/version-2.0.4-blue)
+![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
+![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
+![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
+![License](https://img.shields.io/badge/license-AGPL--3.0-orange)
 
-## 目录规划
+简体中文 | [English](README.en.md)
 
+</div>
+
+`KgdDesk macOS` 是 KgdDesk 远程桌面套件的 macOS 端，客户端与被控端合一：既能连接别人的 RustDesk 兼容 ID，也能让这台 Mac 被鸿蒙手机 / Windows 端控制。界面用 Flutter 构建，屏幕采集、硬件编解码、协议与输入注入在 Rust 层，编码解码走 VideoToolbox。
+
+**目录**：[界面预览](#界面预览) · [当前版本](#当前版本) · [功能](#功能) · [安装](#安装) · [显示与渲染](#显示与渲染) · [声音](#声音) · [键鼠与手柄](#键鼠与手柄) · [日志与诊断](#日志与诊断) · [已知限制](#已知限制) · [从源码构建](#从源码构建) · [问题反馈](#问题反馈) · [致谢](#致谢)
+
+## 界面预览
+
+设置 → 关于：版本与构建时间、设备指纹、ID，以及一键导出脱敏日志、日志总开关、清除历史日志。
+
+<p align="center"><img src="docs/images/settings-about.png" width="880" alt="设置 · 关于：导出日志、日志开关、清除历史日志"></p>
+
+设置 → 输入与设备：键盘传输模式、鼠标按键与滚轮方向、指针速度；手柄直通与摇杆死区。
+
+<p align="center"><img src="docs/images/settings-input.png" width="880" alt="设置 · 输入与设备：键盘模式、鼠标、手柄"></p>
+
+设置 → 显示：渲染模式可在 GPU 纹理与软件渲染之间切换，缩放滤波可选平滑或清晰。
+
+<p align="center"><img src="docs/images/settings-display.png" width="880" alt="设置 · 显示：渲染模式与画面缩放滤波"></p>
+
+设置 → 显示：默认编解码优先 H.265，对端不支持时自动回退 H.264 / VP9。
+
+<p align="center"><img src="docs/images/settings-codec.png" width="880" alt="设置 · 显示：默认编解码与其它默认选项"></p>
+
+## 当前版本
+
+**2.0.4**（构建号 19）
+
+- **声音**：被控端改用 ScreenCaptureKit 抓系统声音回环，48 kHz 立体声直通；拿不到回环时退回麦克风并记录日志。不再把麦克风噪音当成「系统声音」发给对端。
+- **帧率**：硬件编码器固定 90 帧一个 IDR（约 2 秒），丢帧后不必再推倒重建编码器；视频队列上限按本机解码能力自适应，不再每秒触发一次「丢帧 → 请关键帧 → 重建」。
+- **采集**：Intel Mac 的 VideoToolbox 硬编有分辨率上限，超出时自动退回逻辑分辨率采集（6K 屏 6016×3384 → 3008×1692），避免硬编失败后掉到 VP9 软编。
+- **渲染**：纹理插件改为复用 CVPixelBuffer 并按行宽拷贝，去掉每帧新分配 IOSurface 的开销，也修掉了行宽不匹配导致的紫屏。
+- **日志**：关于页新增日志开关与清除历史日志；导出日志仍是一键脱敏打包。
+
+## 功能
+
+- **连接**：兼容 RustDesk 的远程 ID、中继与 API 服务器，可填自建服务器与 Server Key；直连优先，失败自动走中继。
+- **画面**：H.265 优先，按对端能力回退 H.264 / VP9 / AV1 / VP8；GPU 纹理渲染，写入失败自动退回软件渲染；平滑（双线性）与清晰（最近邻）两种缩放滤波；默认原始尺寸或适应窗口。
+- **帧率**：可锁定帧率上限，实际输出受本机解码能力约束，不会为了凑帧堆积延迟。
+- **声音**：系统声音回环（被控端）与麦克风两种来源，Opus 48 kHz 编码。
+- **键鼠**：1:1 物理位置与 Map 字符两种键盘模式（被控端用中文 / 日文输入法时要选 Map）；交换鼠标左右键、反转滚轮、指针速度调节，均即时生效。
+- **手柄**：把本机手柄的按键、摇杆与扳机原样转发到被控端，不做按键映射；摇杆死区默认 8%，可调。
+- **文件与剪贴板**：文本剪贴板同步、双向文件传输。
+- **诊断**：一键导出脱敏日志；关闭日志开关后不再写盘；可清除历史日志释放空间。
+
+## 安装
+
+系统要求：建议 macOS 12.3 或更高 —— 系统声音回环依赖 ScreenCaptureKit，更早的系统仍可运行，但被控端只能采麦克风。当前发布包为 Intel `x86_64`，Apple 芯片机器通过 Rosetta 运行。
+
+**第 1 步 · 下载**　从 Releases 下载 `KgdDesk-<版本>-macos-x64.dmg`。
+
+**第 2 步 · 安装**　打开 DMG，把 `KgdDesk.app` 拖进「应用程序」。
+
+**第 3 步 · 首次启动**　应用使用自签名证书，未做 Apple 公证。若提示「已损坏」或无法打开，右键应用选「打开」，或前往 **系统设置 → 隐私与安全性** 点「仍要打开」；仍被拦截时执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/KgdDesk.app
 ```
-macos-client/
-├── README.md          # 本文件
-├── Sources/           # Swift / Objective-C 客户端与被控端
-├── Resources/         # 权限描述、图标、打包脚本
-├── scripts/           # 构建、签名、公证（notarize）脚本
-└── docs/              # 构建与部署说明
+
+**第 4 步 · 授予权限**　首次作为被控端连接时，按提示在 **系统设置 → 隐私与安全性** 中开启：
+
+| 权限 | 用途 | 不授予的后果 |
+| --- | --- | --- |
+| 屏幕录制 | 采集桌面画面 | 被控端黑屏，只能看到壁纸或空白 |
+| 辅助功能 | 注入键盘鼠标事件 | 能看不能操作 |
+| 麦克风 | 仅麦克风音频模式 | 系统声音回环不受影响 |
+
+## 显示与渲染
+
+在 `设置 → 显示` 选择渲染模式：
+
+- **自动（推荐）**：优先 GPU 纹理，纹理写入失败时自动退回软件渲染
+- **纹理渲染（GPU）**：画面由 Flutter 引擎直接呈现，延迟最低
+- **软件渲染（CPU）**：兼容性最好，画面全灰或花屏时选它
+
+渲染模式在重新连接会话后生效；画面缩放滤波立即生效。默认编解码建议保持「自动」：优先 H.265 省带宽、画质更好，对端不支持时自动回退 H.264 / VP9。
+
+## 声音
+
+被控端默认采集**系统声音**（ScreenCaptureKit 回环，48 kHz 立体声），适合放视频、放音乐、游戏串流；需要说话时可在连接工具栏切换到麦克风。若系统版本过低或未授予权限，会自动退回默认输入设备并在日志中打印 `System audio loopback device` 或回退原因。
+
+## 键鼠与手柄
+
+- **键盘模式**：`1:1 传输` 按物理位置发送，适合游戏与快捷键；`Map` 按字符发送，被控端使用中文 / 日文输入法时必须选它，否则组词会乱。
+- **鼠标**：交换左右键适合左手用户；反转滚轮适配 macOS 自然滚动方向，新连接生效。
+- **手柄**：连接时自动开启直通，按键、摇杆、扳机原样转发；摇杆回中不准、画面自己漂移时把死区调大，想更灵敏就调小。
+
+## 日志与诊断
+
+- `设置 → 关于 → 导出日志`：把当前日志与历史日志脱敏后打包，可直接发给开发者。
+- `日志开关`：关闭后不再写入本地日志，排查问题前记得重新打开。
+- `清除历史日志`：删除历史日志与旧导出包，保留当前会话日志。
+
+主控端日志里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络。
+
+## 已知限制
+
+- 发布包只有 Intel 单架构，Apple 芯片需安装 Rosetta 2；通用二进制（universal）在计划中。
+- 未做 Apple 公证，首次启动需手动放行，见「安装」第 3 步。
+- Intel Mac 的 VideoToolbox 硬编存在分辨率上限（约 4096×2304），超出时会自动降低采集分辨率，避免硬编失败后回退软编。
+- 解码仍有一层「硬解帧 → 内存 → 纹理」的搬运开销，1440p 约 16 ms/帧，是当前帧率上限的主要来源；零拷贝纹理路径在开发中。
+- 被控端只支持 macOS 自身的屏幕与输入，暂不支持虚拟显示器。
+
+## 从源码构建
+
+依赖：Xcode 命令行工具、Flutter 3.x、Rust 工具链、vcpkg、libsodium。
+
+```bash
+git clone https://github.com/KGDJudy/KgdDesk.git
+cd KgdDesk/macos-client
+
+# 关键：screencapturekit 特性负责系统声音回环，漏掉它被控端只能抓麦克风
+export VCPKG_ROOT="$PWD/vcpkg"
+cargo build --release --features flutter,hwcodec,screencapturekit
+
+# 一键打包（改版本号、编译、签名、生成 DMG）
+./build_kgddesk.sh --no-bump
 ```
 
-## 构建与安装
+产物在 `dist/KgdDesk-<版本>-macos-x64.dmg`。`build_kgddesk.sh` 里的 `ROOT` 是作者本机路径，移植时改成自己的仓库路径；签名身份 `KgdDesk Self Signed` 换成自己的证书即可。
 
-上传后补充：Xcode 版本要求、依赖管理方式、`codesign` 与公证流程、屏幕录制与辅助功能权限的申请步骤。
+## 问题反馈
 
-## 说明
+提交 Issue 时请附上：
 
-macOS 端需要「屏幕录制」与「辅助功能」系统权限，首次运行需在系统设置中手动授予。
+- macOS 版本、机型与芯片（Intel / Apple 芯片）
+- 对端系统与版本（鸿蒙 / Windows / macOS）
+- 复现步骤，画面类问题附截图
+- `设置 → 关于 → 导出日志` 生成的日志包
 
 ## 致谢
 
-与鸿蒙版客户端一致：本项目主要基于「芝麻远控」（[oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 重新编译与二次开发，感谢「芝麻远控」作者 **oliverhy** 的大力支持与协助。
+本项目的 macOS 客户端主要以「[moonlight-macos-enhanced](https://github.com/skyhua0224/moonlight-macos-enhanced)」及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发：界面组织、设置项划分与串流体验参考前者，协议、采集编码链路与核心能力来自后者。感谢两位作者的开源工作。
+
+The macOS client is mainly a recompilation and secondary development based on "moonlight-macos-enhanced" and the original RustDesk.
 
 ## 许可证
 
-尚未选择许可证（与仓库根保持一致）。
+本项目沿袭上游 RustDesk，采用 **AGPL-3.0** 许可证。二次分发或修改后提供网络服务时，需同样以 AGPL-3.0 开源。

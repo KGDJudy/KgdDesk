@@ -1,0 +1,137 @@
+<div align="center">
+
+# KgdDesk for macOS
+
+**KgdDesk macOS client / host** · Flutter UI + Rust core · RustDesk-compatible protocol
+
+![Version](https://img.shields.io/badge/version-2.0.4-blue)
+![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
+![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
+![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
+![License](https://img.shields.io/badge/license-AGPL--3.0-orange)
+
+[简体中文](README.md) | English
+
+</div>
+
+`KgdDesk macOS` is the macOS part of the KgdDesk remote desktop suite. One app works both ways: it connects to any RustDesk-compatible ID, and it lets this Mac be controlled from a HarmonyOS phone or a Windows machine. The UI is Flutter; capture, hardware codecs, protocol and input injection live in Rust, with encoding and decoding through VideoToolbox.
+
+**Contents**: [Screenshots](#screenshots) · [Latest version](#latest-version) · [Features](#features) · [Install](#install) · [Rendering](#rendering) · [Audio](#audio) · [Keyboard, mouse, gamepad](#keyboard-mouse-gamepad) · [Logs](#logs) · [Known limitations](#known-limitations) · [Build from source](#build-from-source) · [Feedback](#feedback) · [Credits](#credits)
+
+## Screenshots
+
+Settings → About: version, build time, fingerprint, ID, plus one-click redacted log export, a logging switch and history cleanup.
+
+<p align="center"><img src="docs/images/settings-about.png" width="880" alt="Settings · About: export logs, logging switch, clear history"></p>
+
+Settings → Input & devices: keyboard mode, mouse buttons and wheel direction, pointer speed, gamepad passthrough and stick deadzone.
+
+<p align="center"><img src="docs/images/settings-input.png" width="880" alt="Settings · Input & devices: keyboard, mouse, gamepad"></p>
+
+Settings → Display: GPU texture or software rendering, plus smooth or nearest-neighbour scaling.
+
+<p align="center"><img src="docs/images/settings-display.png" width="880" alt="Settings · Display: render mode and scaling filter"></p>
+
+Settings → Display: H.265 preferred, falling back to H.264 / VP9 when the peer cannot decode it.
+
+<p align="center"><img src="docs/images/settings-codec.png" width="880" alt="Settings · Display: default codec and other defaults"></p>
+
+## Latest version
+
+**2.0.4** (build 19)
+
+- **Audio**: the host captures system audio through ScreenCaptureKit loopback at 48 kHz stereo, falling back to the microphone (with a log line) when loopback is unavailable.
+- **Frame rate**: a fixed IDR every 90 frames; a dropped frame no longer forces an encoder rebuild. The video queue scales with local decode capacity.
+- **Capture**: when a Retina resolution exceeds the Intel VideoToolbox encoder limit, capture drops to the logical resolution (6K 6016×3384 → 3008×1692) instead of failing over to software VP9.
+- **Rendering**: the texture plugin reuses CVPixelBuffers and copies per row, removing a per-frame IOSurface allocation and fixing stride-mismatch tearing.
+- **Logging**: logging switch and history cleanup in About, next to the existing redacted log export.
+
+## Features
+
+- **Connection**: RustDesk-compatible ID, relay and API server, custom server and key; direct connection first, relay as fallback.
+- **Video**: H.265 preferred with automatic fallback to H.264 / VP9 / AV1 / VP8; GPU texture rendering with software fallback; smooth or nearest-neighbour scaling; original size or fit-to-window.
+- **Frame rate**: optional cap; actual output is bounded by local decode capacity so latency does not pile up.
+- **Audio**: system audio loopback on the host or microphone, Opus at 48 kHz.
+- **Input**: 1:1 physical or character-mapped keyboard (use Map for CJK input methods on the host); swap mouse buttons, invert wheel, pointer speed.
+- **Gamepad**: buttons, sticks and triggers forwarded as-is with a configurable deadzone (8% by default).
+- **Files & clipboard**: text clipboard sync and two-way file transfer.
+- **Diagnostics**: redacted log export, a global logging switch, and history cleanup.
+
+## Install
+
+Requires macOS 12.3 or later (system audio loopback depends on ScreenCaptureKit; older systems fall back to the microphone). The current build is Intel `x86_64`; Apple silicon runs it through Rosetta.
+
+1. Download `KgdDesk-<version>-macos-x64.dmg` from Releases.
+2. Open the DMG and drag `KgdDesk.app` into Applications.
+3. The app is self-signed and not notarized. On first launch, right-click → Open, or allow it in **System Settings → Privacy & Security**. If it is still blocked:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/KgdDesk.app
+```
+
+4. Grant **Screen Recording** (capture), **Accessibility** (input injection) and, only for microphone mode, **Microphone**.
+
+## Rendering
+
+`Settings → Display` offers three render modes:
+
+- **Auto (recommended)**: GPU texture first, software rendering on failure
+- **Texture (GPU)**: lowest latency, presented directly by the Flutter engine
+- **Software (CPU)**: best compatibility, use it when the picture is grey or torn
+
+Render mode applies on the next session; the scaling filter applies immediately. Keep the codec on Auto: H.265 saves bandwidth, with automatic fallback.
+
+## Audio
+
+The host captures **system audio** by default (ScreenCaptureKit loopback, 48 kHz stereo), which suits video, music and game streaming. Switch to the microphone in the session toolbar when you need to talk. Older systems or missing permissions fall back to the default input device and log the reason.
+
+## Keyboard, mouse, gamepad
+
+- **Keyboard mode**: `1:1` sends physical positions (games, shortcuts); `Map` sends characters and is required when the host uses a CJK input method.
+- **Mouse**: swap buttons for left-handed use; invert the wheel to match macOS natural scrolling (applies to new sessions).
+- **Gamepad**: passthrough turns on with the session; raise the deadzone if the view drifts, lower it for more responsiveness.
+
+## Logs
+
+- `Settings → About → Export logs` bundles current and historical logs, redacted, ready to send.
+- The **logging switch** stops writes to disk; turn it back on before troubleshooting.
+- **Clear history** removes old log files and previous exports, keeping the current session log.
+
+The `video perf:` line on the controlling side reports `recv/show/drop/decode/convert/copy/frame/queue` and `cap=` (decode ceiling). If `show` stays below `recv` while `drop` grows, the bottleneck is local decoding, not the network.
+
+## Known limitations
+
+- Intel-only build; Apple silicon needs Rosetta 2. A universal binary is planned.
+- Not notarized by Apple, so the first launch needs manual approval.
+- Intel VideoToolbox encoding has a resolution ceiling (around 4096×2304); capture resolution is reduced automatically rather than falling back to software encoding.
+- Decoding still pays a hardware-frame → memory → texture copy, about 16 ms per 1440p frame, which caps the frame rate today. A zero-copy texture path is in progress.
+- The host supports the built-in display and input only; virtual displays are not implemented.
+
+## Build from source
+
+Dependencies: Xcode command line tools, Flutter 3.x, Rust toolchain, vcpkg, libsodium.
+
+```bash
+git clone https://github.com/KGDJudy/KgdDesk.git
+cd KgdDesk/macos-client
+
+# Required for system audio loopback; without it the host only captures the microphone
+export VCPKG_ROOT="$PWD/vcpkg"
+cargo build --release --features flutter,hwcodec,screencapturekit
+
+./build_kgddesk.sh --no-bump
+```
+
+The DMG lands in `dist/`. `build_kgddesk.sh` hardcodes the author's local `ROOT` and signing identity; point both at your own setup.
+
+## Feedback
+
+Please include the macOS version and chip, the peer OS and version, reproduction steps with screenshots for visual issues, and the bundle from `Settings → About → Export logs`.
+
+## Credits
+
+The macOS client is mainly a recompilation and secondary development based on [moonlight-macos-enhanced](https://github.com/skyhua0224/moonlight-macos-enhanced) and the original [RustDesk](https://github.com/rustdesk/rustdesk): UI structure and streaming experience follow the former, while the protocol, capture/encode pipeline and core come from the latter. Thanks to both authors.
+
+## License
+
+**AGPL-3.0**, inherited from upstream RustDesk.
