@@ -28,10 +28,10 @@ Windows host settings (virtual display and resolution):
 | --- | --- | --- | --- |
 | [`harmony-client/`](harmony-client/README.md) | HarmonyOS client (ArkTS/ArkUI + C++ NAPI + Rust core) | HarmonyOS phones / tablets | Released |
 | [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Released |
-| [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Placeholder, code coming |
+| [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Released |
 | `kaihong-client/` | HarmonyOS PC client / host | KaihongOS / HarmonyOS PC | Planned |
 
-The **HarmonyOS client** and the **Windows host** are published here. The macOS directory contains a placeholder note; its code will be uploaded as it gets organized.
+The **HarmonyOS client**, the **Windows host** and the **macOS client** are published here. The macOS build is available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); see [macos-client/README.md](macos-client/README.md) for capabilities and build steps.
 
 ## HarmonyOS client highlights
 

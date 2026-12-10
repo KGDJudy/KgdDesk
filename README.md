@@ -30,10 +30,10 @@ Windows 被控端设置页（虚拟显示器与分辨率）：
 | --- | --- | --- | --- |
 | [`harmony-client/`](harmony-client/README.md) | 鸿蒙版客户端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | HarmonyOS 手机 / 平板 | 已开源 |
 | [`windows-client/`](windows-client/README.md) | Windows 客户端 / 被控端（含虚拟显示器 VDD） | Windows | 已开源 |
-| [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 待上传（占位说明） |
+| [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 已开源 |
 | `kaihong-client/` | 鸿蒙 PC 客户端 / 被控端 | KaihongOS / HarmonyOS PC | 规划中 |
 
-当前仓库已开放 **鸿蒙版客户端** 与 **Windows 被控端**；macOS 客户端目录已建好占位说明，代码整理后陆续提交。
+当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端** 与 **macOS 客户端**；macOS 端安装包见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)，能力与构建说明见 [macos-client/README.md](macos-client/README.md)。
 
 ## 鸿蒙版客户端能力概览
 
