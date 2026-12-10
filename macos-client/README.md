@@ -131,7 +131,29 @@ cargo build --release --features flutter,hwcodec,screencapturekit
 ./build_kgddesk.sh --no-bump
 ```
 
-产物在 `dist/KgdDesk-<版本>-macos-x64.dmg`。`build_kgddesk.sh` 里的 `ROOT` 是作者本机路径，移植时改成自己的仓库路径；签名身份 `KgdDesk Self Signed` 换成自己的证书即可。
+产物在 `dist/KgdDesk-<版本>-macos-x64.dmg`。`build_kgddesk.sh` 的 `ROOT` 自动取脚本所在目录，换机器不必改路径；签名身份 `KgdDesk Self Signed` 换成自己的证书即可（找不到证书时退回 ad-hoc 签名，代价是覆盖升级后系统权限要重新授权）。
+
+## 目录结构
+
+`libs/hbb_common` 是 git 子模块，克隆后先初始化：
+
+```bash
+git submodule update --init --recursive
+```
+
+```text
+macos-client/
+├── src/               协议、采集、编解码、输入注入与服务（macOS 平台适配在 src/platform/macos.rs）
+├── libs/scrap/        屏幕采集与编码封装（ScreenCaptureKit / VideoToolbox / hwcodec）
+├── flutter/           Flutter 界面（macOS Runner、设置页、远程页、工具栏）
+├── res/               图标、资源与打包脚本
+├── tools/             环境与签名辅助脚本（setup_signing.sh 用于生成自签名证书）
+├── build_kgddesk.sh   一键打包（改版本号、编译、签名、生成 DMG）
+├── Cargo.toml         Rust 核心与特性开关（flutter / hwcodec / screencapturekit）
+└── README.upstream.md 上游 RustDesk 原始 README
+```
+
+`target/`、`vcpkg/`、`dist/`、`flutter/build/` 均为本地构建产物，不入库；`vcpkg` 需自行 clone 到 `macos-client/vcpkg` 并执行一次 `./bootstrap-vcpkg.sh`。
 
 ## 问题反馈
 

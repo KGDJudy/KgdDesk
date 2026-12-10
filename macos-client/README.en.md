@@ -122,7 +122,30 @@ cargo build --release --features flutter,hwcodec,screencapturekit
 ./build_kgddesk.sh --no-bump
 ```
 
-The DMG lands in `dist/`. `build_kgddesk.sh` hardcodes the author's local `ROOT` and signing identity; point both at your own setup.
+The DMG lands in `dist/`. `build_kgddesk.sh` derives `ROOT` from its own location, so no path edits are needed on another machine; only the signing identity `KgdDesk Self Signed` has to be replaced with your own (without it the script falls back to ad-hoc signing, and macOS permissions are lost on upgrade).
+
+## Repository layout
+
+`libs/hbb_common` is a git submodule — initialize it after cloning:
+
+```bash
+git submodule update --init --recursive
+```
+
+```text
+macos-client/
+├── src/               protocol, capture, codecs, input injection, service (macOS glue in src/platform/macos.rs)
+├── libs/scrap/        capture and encode wrappers (ScreenCaptureKit / VideoToolbox / hwcodec)
+├── flutter/           Flutter UI (macOS runner, settings, remote page, toolbar)
+├── res/               icons, resources and packaging scripts
+├── tools/             environment and signing helpers (setup_signing.sh creates the self-signed cert)
+├── build_kgddesk.sh   one-shot build (version bump, compile, sign, DMG)
+├── Cargo.toml         Rust core and feature flags (flutter / hwcodec / screencapturekit)
+└── README.upstream.md original upstream RustDesk README
+```
+
+`target/`, `vcpkg/`, `dist/` and `flutter/build/` are local build artifacts and are not tracked; clone `vcpkg` into `macos-client/vcpkg` and run `./bootstrap-vcpkg.sh` once.`,
+
 
 ## Feedback
 
