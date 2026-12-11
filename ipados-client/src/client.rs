@@ -261,7 +261,9 @@ pub const KEYFRAME_WAIT_MAX: Duration = Duration::from_secs(6);
 /// 软渲染是「一帧缓冲」：视频线程写进去、Dart 取走后才允许写下一帧。如果 Dart 那边
 /// 的异步解码卡住或者 Rgba 事件丢了，缓冲区会一直挂着 valid，之后每一帧都被跳过，
 /// 画面就此定格。超过这个时间就强行覆盖，宁可丢一帧也不要画面僵死。
-#[cfg(any(target_os = "android", target_os = "ios"))]
+///
+/// 移动端（Android / iOS）只走软渲染，桌面端在纹理渲染失败时也会退回这里，所以
+/// 不加平台条件——否则 macOS 那份 `on_rgba_soft_render` 会引用不到这个常量。
 pub const RGBA_BUFFER_STALL_MAX: Duration = Duration::from_secs(2);
 
 /// 1 秒内客户端收到的视频帧数（io_loop 累加，视频线程按周期读取后清零）。
