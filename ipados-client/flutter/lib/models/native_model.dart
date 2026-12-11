@@ -137,6 +137,7 @@ class PlatformFFI {
   /// Init the FFI class, loads the native Rust core library.
   Future<void> init(String appType) async {
     _appType = appType;
+    bootLog('ffi/enter appType=$appType');
     final dylib = isAndroid
         ? DynamicLibrary.open('librustdesk.so')
         : isOhos
@@ -154,11 +155,14 @@ class PlatformFFI {
                 // isMacOS? DynamicLibrary.open("liblibrustdesk.dylib") :
                 DynamicLibrary.process();
     debugPrint('initializing FFI $_appType');
+    bootLog('ffi/dylib-ok');
     try {
       _session_get_rgba = dylib.lookupFunction<F3Dart, F3>("session_get_rgba");
+      bootLog('ffi/session_get_rgba-ok');
       try {
         // SYSTEM user failed
         _dir = (await getApplicationDocumentsDirectory()).path;
+        bootLog('ffi/docs-dir=$_dir');
       } catch (e) {
         debugPrint('Failed to get documents directory: $e');
       }
@@ -176,6 +180,7 @@ class PlatformFFI {
         }
       }
       _ffiBind = RustdeskImpl(dylib);
+      bootLog('ffi/bind-ok');
 
       if (isLinux && !isOhos) {
         if (isMain) {
@@ -187,6 +192,7 @@ class PlatformFFI {
         _ffiBind.mainStartIpcUrlServer();
       }
       _startListenEvent(_ffiBind); // global event
+      bootLog('ffi/listen-ok');
       try {
         if (isAndroid) {
           // Android file transfer uses app-specific storage. User-selected
@@ -197,7 +203,9 @@ class PlatformFFI {
           // The previous code was `_homeDir = (await getDownloadsDirectory())?.path ?? '';`,
           // which provided the `downloads` path in the sandbox.
           // It is unclear why we now use the `data` directory in the sandbox instead.
+          bootLog('ffi/mainGetDataDirIos-enter');
           _homeDir = _ffiBind.mainGetDataDirIos(appDir: _dir);
+          bootLog('ffi/mainGetDataDirIos-exit=$_homeDir');
         } else {
           // no need to set home dir
         }

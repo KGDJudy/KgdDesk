@@ -35,14 +35,37 @@ int? kWindowId;
 WindowType? kWindowType;
 late List<String> kBootArgs;
 
+/// 启动诊断：把阶段写进沙盒 Documents/boot.log。
+///
+/// Rust 侧是 `panic = "abort"`，任何 panic 都会直接杀进程，Dart 的 try/catch 与
+/// Flutter 的异常上报都拿不到。写文件是唯一能跨过崩溃存活下来的证据：App 退到桌面
+/// 后，用「文件」App → 我的 iPad → KgdDesk 就能把 boot.log 取出来。
+void bootLog(String stage) {
+  try {
+    final home = Platform.environment['HOME'];
+    if (home == null || home.isEmpty) return;
+    final dir = Directory('$home/Documents');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    File('${dir.path}/boot.log').writeAsStringSync(
+      '${DateTime.now().toIso8601String()} dart/$stage\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+  } catch (_) {}
+}
+
 Future<void> main(List<String> args) async {
+  bootLog('1 main-enter');
   earlyAssert();
+  bootLog('2 earlyAssert-ok');
   WidgetsFlutterBinding.ensureInitialized();
+  bootLog('3 binding-ok');
 
   debugPrint("launch args: $args");
   kBootArgs = List.from(args);
 
   if (!isDesktop) {
+    bootLog('4 mobile-branch');
     runMobileApp();
     return;
   }
@@ -184,15 +207,23 @@ void runMainApp(bool startService) async {
 }
 
 void runMobileApp() async {
+  bootLog('5 initEnv-enter');
   await initEnv(kAppTypeMain);
+  bootLog('6 initEnv-done');
   checkUpdate();
+  bootLog('7 checkUpdate-done');
   if (isAndroid) androidChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
   draggablePositions.load();
+  bootLog('8 draggable-done');
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
+  bootLog('9 models-cache-done');
   gFFI.userModel.refreshCurrentUser();
+  bootLog('10 user-refresh-done');
   runApp(App());
+  bootLog('11 runApp-called');
   await initUniLinks();
+  bootLog('12 uniLinks-done');
 }
 
 void runMultiWindow(

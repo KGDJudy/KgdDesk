@@ -73,8 +73,15 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
     }
     #[cfg(target_os = "ios")]
     {
-        use hbb_common::env_logger::*;
-        init_from_env(Env::default().filter_or(DEFAULT_FILTER_ENV, "debug"));
+        // 全进程只能设置一次全局 logger。这里原来走 `env_logger::init_from_env`，而
+        // env_logger 的 init 是 `try_init().expect("Unable to install global logger")`，
+        // 一旦启动早期已经有人设置过 logger，这里就 panic；release 又是 panic=abort，
+        // 于是进程直接退出，表现为「点开即退」且留不下任何日志。
+        //
+        // 改成唯一的 flexi_logger 文件日志：写到 Documents/logs，设置页的日志开关与
+        // 导出功能都依赖它。APP_DIR 由前面的 main_get_data_dir_ios 设好，路径可解析。
+        hbb_common::init_log(false, "flutter_ffi");
+        crate::log_export::apply_stored_logging_option();
         crate::common::test_nat_type();
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -2244,10 +2251,11 @@ pub fn main_get_data_dir_ios(app_dir: String) -> SyncReturn<String> {
             log::warn!("Failed to create data dir {}", e);
         }
     }
-    // iOS 的文件日志要等 APP_DIR 就绪才能定路径，所以放在这里而不是 initialize()。
-    // 随后把设置页「日志开关」的上次状态应用上去（关掉时连一行都不写）。
-    hbb_common::init_log(false, "flutter_ffi");
-    crate::log_export::apply_stored_logging_option();
+    // 注意：这里刻意不初始化文件日志。
+    // 本工程 release 配置是 `panic = "abort"`，而这个函数是启动时第一个被 Dart 同步
+    // 调用的 FFI，一旦这里 panic，进程直接退出，Dart 的 try/catch 拦不住，表现就是
+    // 「点开即退」且任何日志都留不下来。为了保证启动关键路径尽可能干净，文件日志的
+    // 初始化暂时从这一步移走，待确认基础启动稳定后再单独加回。
     SyncReturn(data_dir.to_string_lossy().to_string())
 }
 

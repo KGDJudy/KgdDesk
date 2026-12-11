@@ -43,6 +43,7 @@ The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: t
 - **Input** — Bluetooth / Magic Keyboard in either 1:1 physical or character-map mode; touch mapped to the mouse, two-finger scrolling; pointer speed, button swap and wheel inversion.
 - **Files and clipboard** — text clipboard sync and two-way file transfer; received files can be saved to the Files app.
 - **Diagnostics** — one-click redacted log export, a log switch and clear-history on the About page; the export is reachable straight from the Files app.
+- **Deep link** — `KgdDesk://<peer-id>` connects directly; openable from Safari, Shortcuts or any other app.
 
 ## Installation
 
