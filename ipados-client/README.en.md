@@ -22,7 +22,7 @@ The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only add
 
 ## Current Release
 
-**1.0** (build 1)
+**1.0** (build 6)
 
 The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: the two clients have quite different capability sets, so a shared sequence would only make the number meaningless. To bump it, change `kIpadOsVersion` in `flutter/lib/mobile/pages/settings_page.dart` and pass the matching `--build-name`.
 
@@ -38,12 +38,26 @@ The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: t
 
 - **Connection** — RustDesk-compatible remote IDs, relay and API servers, custom server and Server Key; direct connection first, automatic relay fallback.
 - **Video** — H.265 preferred, falling back to H.264 / VP9 / AV1 / VP8 per peer capability; GPU texture rendering with automatic software fallback; smooth (bilinear) and sharp (nearest) scaling filters.
-- **Frame rate** — optional frame cap; real output is bounded by iPad decoding capacity rather than queued into latency.
+- **Frame rate** — per-session `⋮ → Frame rate`: auto / 30 / 60 / 90 / 120 FPS or a custom 5–240; real output is still bounded by iPad decoding capacity rather than queued into latency.
+- **Bitrate** — per-session `⋮ → Bitrate`: auto, or 5–200 Mbps custom, converted to RustDesk's bitrate ratio for the peer's actual resolution; the dialog shows the protocol ceiling for that resolution.
+- **Game mode** — `⋮ → Game mode`: on-screen gamepad (two sticks, d-pad, ABXY, bumpers, triggers, Steam Big Picture button), draggable/resizable key layout and physical gamepad passthrough, see [Game mode](#game-mode).
+- **Virtual display** — `⋮ → Use virtual display as remote screen (on / off)` plugs a virtual monitor on a Windows peer with an IDD driver and switches to it in one tap.
 - **Audio** — remote audio output; microphone uplink for voice chat (permission required).
 - **Input** — Bluetooth / Magic Keyboard in either 1:1 physical or character-map mode; touch mapped to the mouse, two-finger scrolling; pointer speed, button swap and wheel inversion.
 - **Files and clipboard** — text clipboard sync and two-way file transfer; received files can be saved to the Files app.
 - **Diagnostics** — one-click redacted log export, a log switch and clear-history on the About page; the export is reachable straight from the Files app.
 - **Deep link** — `KgdDesk://<peer-id>` connects directly; openable from Safari, Shortcuts or any other app.
+
+## Game mode
+
+All four pieces live in the session's `⋮` menu and are independent toggles:
+
+- **On-screen gamepad** — two sticks, d-pad, ABXY, LB/RB/LT/RT, back/start and a `STEAM` button drawn over the remote canvas. Buttons and sticks use the ids from `src/gamepad_ids.rs` and are sent as `gamepad_event`, replayed by the peer as a local virtual pad.
+- **Key layout editor** — `⋮ → Game mode → Edit gamepad layout`: drag any key, pinch to resize, layout is stored in local options and restored next session, with a reset to default. The pad claims touch input, so tapping it never clicks the remote desktop underneath.
+- **Steam Big Picture** — the `STEAM` button (or `Game mode → Open Steam Big Picture`) makes a Windows peer run `steam://open/bigpicture` through Win+R; nothing needs to be installed on the peer.
+- **Physical gamepad passthrough** — iPadOS captures Xbox / DualShock / DualSense / MFi controllers with the system `GameController` framework and forwards buttons and axes with the same id table, 1:1, no remapping. Pair the controller in system Bluetooth settings first; connected device names show up in Game mode.
+
+Whether passthrough reaches the game depends on the **peer**: ViGEmBus plus `ViGEmClient.dll` on Windows, `uinput` on Linux, and a HID device signed with `com.apple.developer.hid.virtual.device` on macOS. Without one, events are dropped with a single log line and only the on-screen pad is affected.
 
 ## Installation
 
@@ -97,12 +111,12 @@ Same source tree, but iPadOS imposes hard platform limits. The items below are *
 | Capability | macOS | iPadOS | Reason |
 | --- | --- | --- | --- |
 | Host / being controlled | Supported | **Not supported** | The iOS sandbox forbids full-screen capture and system-level input injection; upstream RustDesk has the same limitation |
-| Gamepad passthrough | Supported (gilrs) | **Stubbed** | `gilrs` has no iOS backend; the Rust layer stubs the calls so the UI stays functional but inert |
+| Gamepad passthrough | Supported (gilrs) | **Supported (GameController)** | Capture uses the iOS framework, event ids and wire format unchanged; whether it reaches a game depends on the peer's virtual-pad backend (see [Game mode](#game-mode)) |
 | Hardware decoding | VideoToolbox | **Software decode** | The vcpkg iOS ffmpeg port is built with `--disable-videotoolbox`; enabling it requires patching `res/vcpkg/ffmpeg/portfile.cmake` and rebuilding |
 | System audio loopback | ScreenCaptureKit | **Not supported** | A host-side feature; the viewer does not need it |
 | "Save as" for log export | System file dialog | Lands in `Documents/exports` | iOS offers no usable save dialog, so the Files app is the way out |
 | Version number | 2.0.4 | **1.0 (independent)** | Different feature sets; no shared sequence |
-| Virtual display | Not supported | Not supported | Absent on both |
+| Virtual display | No client-side switch | **Supported** (`⋮` menu toggle) | The virtual monitor comes from the peer's IDD driver, so it only applies to Windows peers; the iPad side plugs it in and switches to it |
 | Distribution | Self-signed + DMG | Unsigned IPA + TrollStore | iPadOS does not sideload unsigned apps; TrollStore supplies the CoreTrust signature |
 
 **Practical advice** — software-decoded H.264 is light on an iPad; high-bitrate H.265 4K is CPU-heavy and runs hot. Prefer H.264 on the host, or keep H.265 at 1440p or below.
@@ -208,7 +222,9 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `Cargo.toml` | `tools/prepare_ios_deps.sh` appends `[patch.crates-io] libc = { path = "vendor/libc" }` | Upstream libc exports `sockaddr_ctl` / `CTLIOCGINFO` / `SYSPROTO_*` / `RTM_IFINFO2` only for `target_os = "macos"`, while `nix` and `sysinfo` (pulled in by webrtc) reference them on iOS too |
 | `patches/0001-ios-libc-constants.patch` | The `Cargo.toml` hunk above plus four cfg widenings in libc `src/unix/bsd/apple/mod.rs` | Same as above; macOS behaviour is unchanged |
 | `tools/prepare_ios_deps.sh` | Copies `libc-0.2.191` from the cargo cache into `vendor/libc/` and applies the patch (idempotent) | Keeps 5.7 MB of vendored dependency out of the repository |
-| `src/client.rs` | `gamepad` module gated by `#[cfg(not(any(android, ios)))]`; iOS/Android get stub functions | `gilrs` has no iOS backend |
+| `src/client.rs` | Same gate, but the mobile stub now carries the current session, the passthrough flag and `push_button` / `push_axis` / `push_reset` | `gilrs` has no iOS backend, so events come from the system framework or Flutter instead |
+| `src/ffi_gamepad_ios.rs` | New: C ABI for Swift (`kgd_gamepad_button` / `_axis` / `_reset` / `_active`) | Swift-injected events must enter Rust directly; kept in its own file so `flutter_rust_bridge` does not treat it as a Flutter API |
+| `src/flutter_ffi.rs` | Added `session_gamepad_button` / `session_gamepad_axis` / `session_gamepad_reset` | The on-screen pad sends through these three |
 | `src/lib.rs` | `mod log_export` relaxed from "not android/ios" to "not android" | So iPadOS can export redacted logs |
 | `src/flutter_ffi.rs` | The four log FFIs (export / switch / query / clear) relaxed the same way; `main_get_data_dir_ios` now calls `init_log` and re-applies the stored switch | File logging needs `APP_DIR` resolved first, and iOS had no file logger at all |
 | `src/log_export.rs` | `sw_vers` and `system_profiler` are only probed on macOS; other targets get placeholders | Neither binary exists on iOS |
@@ -221,7 +237,10 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `flutter/ios/Runner/SceneDelegate.swift` | Made self-contained (builds its own window); no longer calls back into `AppDelegate` | Without a scene manifest in Info.plist it is never instantiated; kept for project completeness |
 | `tools/build_ipa.sh` | Build, ad-hoc sign every framework, then zip | `--no-codesign` output is unsigned and quits on launch on iOS |
 | `flutter/ios/Runner/Runner.entitlements` | `aps-environment` removed | A TrollStore self-signed build carrying it will not install |
-| `flutter/ios/Runner/bridge_generated.h` | Added (copied from `flutter/macos/Runner/`) | `bindings.h` includes it; upstream lacks the file on iOS |
+| `flutter/lib/mobile/widgets/kgd_game_mode.dart` | New: game mode, frame rate and bitrate panels, on-screen pad and layout editor | UI for the six features above |
+| `flutter/lib/mobile/pages/remote_page.dart` | `⋮` menu gains game mode / frame rate / bitrate / virtual display, the pad overlays the canvas, saved gamepad and quality settings are restored per session | Same |
+| `flutter/ios/Runner/AppDelegate.swift` | New `KgdGamepadBridge`: `GCController` capture, id mapping and the `kgd/gamepad` channel | Physical gamepad passthrough |
+| `flutter/ios/Runner/bridge_generated.h` | Added (copied from `flutter/macos/Runner/`) and both headers are deduped | `bindings.h` includes it; cbindgen emitted duplicate X11 typedefs that break the iOS PCH |
 | `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 icons regenerated from the macOS `AppIcon.icns` (alpha flattened onto white) | Matches the macOS icon; iOS icons must not carry alpha |
 | `flutter/ios/exportOptions.plist` | Bundle ID → `com.kgd.kgddesk` | Signing / export configuration |
 
@@ -252,7 +271,9 @@ ipados-client/
 ## Known Limitations
 
 - Viewer-only; it cannot act as a host. See [Differences from macOS](#differences-from-macos).
-- Gamepad passthrough is stubbed — the UI remains but has no effect.
+- Gamepad *capture* is implemented on iPad, but passthrough only lands in a game when the peer can replay a virtual pad (ViGEmBus on Windows, `uinput` on Linux, a virtually-signed HID device on macOS). Without it the on-screen pad is affected too.
+- Bitrate is expressed as RustDesk's "base bitrate × ratio" rather than an absolute cap; the reachable ceiling depends on the protocol at that resolution (about 83 Mbps at 1080p, 200 Mbps at 4K) and the dialog reports it.
+- "Use virtual display as remote screen" needs the peer's IDD driver and only works against Windows peers.
 - Video is software-decoded; high-bitrate H.265 runs hot and drops frames.
 - The IPA is unsigned and must be installed through TrollStore; it will not run on devices without it.
 - Versioning starts at 1.0 and is independent of macOS — compare features by commit history, not by number.

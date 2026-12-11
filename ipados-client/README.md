@@ -18,11 +18,11 @@
 
 源码基线是 KgdDesk 2.0.4（`macos-client/`），iPadOS 侧只做必要的平台适配，业务逻辑与界面不做分叉。
 
-**目录**：[当前版本](#当前版本) · [功能](#功能) · [安装](#安装) · [日志与诊断](#日志与诊断) · [与-macos-端的差异](#与-macos-端的差异) · [从源码构建](#从源码构建) · [相对上游的改动](#相对上游的改动) · [已知限制](#已知限制) · [问题反馈](#问题反馈) · [致谢](#致谢)
+**目录**：[当前版本](#当前版本) · [功能](#功能) · [游戏模式](#游戏模式) · [安装](#安装) · [日志与诊断](#日志与诊断) · [与-macos-端的差异](#与-macos-端的差异) · [从源码构建](#从源码构建) · [相对上游的改动](#相对上游的改动) · [已知限制](#已知限制) · [问题反馈](#问题反馈) · [致谢](#致谢)
 
 ## 当前版本
 
-**1.0**（构建号 1）
+**1.0**（构建号 6）
 
 iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端功能集差别大，绑在一起只会让版本号失去意义。要改版本号，改 `flutter/lib/mobile/pages/settings_page.dart` 里的 `kIpadOsVersion`，并在打包时同步 `--build-name`。
 
@@ -38,12 +38,26 @@ iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端�
 
 - **连接**：兼容 RustDesk 的远程 ID、中继与 API 服务器，可填自建服务器与 Server Key；直连优先，失败自动走中继。
 - **画面**：H.265 优先，按对端能力回退 H.264 / VP9 / AV1 / VP8；GPU 纹理渲染，写入失败自动退回软件渲染；平滑（双线性）与清晰（最近邻）两种缩放滤波。
-- **帧率**：可锁定帧率上限，实际输出受 iPad 解码能力约束，不会为了凑帧堆积延迟。
+- **帧率**：会话内「⋮ → 帧率」可选自动 / 30 / 60 / 90 / 120 FPS 或自定义（5–240），实际输出仍受 iPad 解码能力约束，不会为了凑帧堆积延迟。
+- **码率**：会话内「⋮ → 码率」可选自动，或 5–200 Mbps 自定义；内部按被控端真实分辨率换算成 RustDesk 的码率比例，对话框里同时显示该分辨率下的协议上限。
+- **游戏模式**：`⋮ → 游戏模式` 提供屏幕虚拟手柄（双摇杆 / 十字键 / ABXY / 肩键 / 扳机 / Steam 大屏按钮）、键位拖动与缩放、实体手柄直通，详见[游戏模式](#游戏模式)。
+- **虚拟显示器**：`⋮ → 以虚拟显示器当远端屏（已开启 / 已关闭）`，被控端是装了 IDD 驱动的 Windows 时，一次点击即插一块虚拟屏并切过去。
 - **声音**：接收远端声音；麦克风上行可用于语音（需授权麦克风）。
 - **键鼠**：蓝牙 / 妙控键盘按 1:1 物理位置或 Map 字符两种模式发送；触屏直接映射为鼠标，支持双指滚动；指针速度、左右键交换、滚轮反转均可调。
 - **文件与剪贴板**：文本剪贴板同步、双向文件传输，接收的文件可存入「文件」App。
 - **诊断**：关于页一键导出脱敏日志、日志开关、清除历史日志；导出件可在「文件」App 里直接取。
 - **深链**：`KgdDesk://<对方ID>` 直接发起连接，可在 Safari、快捷指令或其他 App 里打开。
+
+## 游戏模式
+
+入口在远控会话的 `⋮` 菜单里，四块能力各自独立开关：
+
+- **屏幕虚拟手柄**：叠加在远控画面上的一整套手柄，包括左右摇杆、十字键、ABXY、LB/RB/LT/RT、返回/菜单键和一个 `STEAM` 按钮。按键与摇杆按 `src/gamepad_ids.rs` 的编号，以 `gamepad_event` 原样发给被控端，由被控端回放成一个本地虚拟手柄。
+- **键位修改**：`⋮ → 游戏模式 → 虚拟手柄键位修改`，每个键位都能拖动摆位、双指缩放改大小，布局存在本地选项里，退出会话后仍然保留，可一键恢复默认。手柄区域会独占触摸，不会顺带点到远端桌面。
+- **Steam 大屏**：`STEAM` 按钮或 `游戏模式 → 打开 Steam 大屏模式` 会让 Windows 被控端执行 `steam://open/bigpicture`（走 Win+R，不需要在被控端装任何东西）。
+- **物理手柄直通**：iPadOS 用系统 `GameController` 框架采集 Xbox / DualShock / DualSense / MFi 手柄，按键与摇杆按同一张编号表推给 Rust，再以 `gamepad_event` 直通给被控端，不做按键重映射。手柄先按系统设置里的蓝牙配对，配好后 `游戏模式` 里会显示已连接的设备名。
+
+直通能否生效，取决于**被控端**有没有虚拟手柄回放能力：Windows 需要 ViGEmBus 与 `ViGEmClient.dll`，Linux 用 `uinput`（内核自带），macOS 需要带 `com.apple.developer.hid.virtual.device` 权限的签名。被控端不具备时手柄事件会被丢弃并只写一行日志，屏幕虚拟手柄不受影响。
 
 ## 安装
 
@@ -97,12 +111,12 @@ Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
 | 能力 | macOS 端 | iPadOS 端 | 原因 |
 | --- | --- | --- | --- |
 | 被控端（让别人控制这台设备） | 支持 | **不支持** | iOS 沙盒不允许第三方 App 做全屏采集与系统级输入注入，上游 RustDesk 同样如此 |
-| 手柄直通 | 支持（gilrs） | **空实现** | `gilrs` 没有 iOS 后端，Rust 层用 stub 兜住调用，UI 不报错但不生效 |
+| 手柄直通 | 支持（gilrs） | **支持（GameController）** | 采集端换成 iOS 系统框架，事件编号与协议不变；是否生效取决于被控端的虚拟手柄回放能力（见[游戏模式](#游戏模式)） |
 | 硬件解码 | VideoToolbox | **软解** | vcpkg 的 iOS ffmpeg 端口按 `--disable-videotoolbox` 构建；需要硬解得改 `res/vcpkg/ffmpeg/portfile.cmake` 的 iOS 分支并重编 |
 | 系统声音回环 | ScreenCaptureKit | **不支持** | 被控端专属能力，控制端不需要 |
 | 「另存为」导出日志 | 系统文件对话框 | 落到 `Documents/exports` | iOS 没有可用的保存对话框，改用「文件」App 取件 |
 | 版本号 | 2.0.4 | **1.0（独立计数）** | 两端功能集不同，不共享版本序列 |
-| 虚拟显示器 | 不支持 | 不支持 | 两端都没有 |
+| 虚拟显示器 | 客户端未提供开关 | **支持**（`⋮` 菜单开关） | 虚拟屏必须由被控端的 IDD 驱动提供，所以仅对 Windows 被控端有意义；iPadOS 侧只负责插屏 + 切换显示 |
 | 签名与分发 | 自签名 + DMG | 未签名 IPA + TrollStore | iPadOS 无法侧载未签名应用，需要 TrollStore 提供 CoreTrust 签名 |
 
 **实践建议**：iPad 上软解 H.264 很轻松，H.265 高码率 4K 会吃 CPU、发热偏高。远端编码建议优先设成 H.264；确实要用 H.265 时把分辨率压到 1440p 以内。
@@ -207,7 +221,14 @@ iPadOS 端与 `macos-client/` 的差异只有下面这些，其余文件逐字�
 | `Cargo.toml` | 由 `tools/prepare_ios_deps.sh` 追加 `[patch.crates-io] libc = { path = "vendor/libc" }` | 上游 libc 仅在 `target_os = "macos"` 下导出 `sockaddr_ctl` / `CTLIOCGINFO` / `SYSPROTO_*` / `RTM_IFINFO2`，而 webrtc 依赖的 `nix`、`sysinfo` 在 iOS 目标上照样引用 |
 | `patches/0001-ios-libc-constants.patch` | 上述 `Cargo.toml` 一段，加上 libc `src/unix/bsd/apple/mod.rs` 的 4 处 cfg 放宽 | 同上；macOS 行为不变 |
 | `tools/prepare_ios_deps.sh` | 从 cargo 缓存取 `libc-0.2.191` 复制到 `vendor/libc/` 并打上面的补丁，幂等 | 不必把 5.7 MB 依赖整份塞进仓库 |
-| `src/client.rs` | `gamepad` 模块按 `#[cfg(not(any(android, ios)))]` 保留原实现，iOS/Android 走空实现 stub | `gilrs` 无 iOS 后端 |
+| `src/client.rs` | `gamepad` 模块按 `#[cfg(not(any(android, ios)))]` 保留原实现，iOS/Android 用 stub，stub 里补上 `push_button` / `push_axis` / `push_reset` 与「当前会话 + 直通开关」状态 | `gilrs` 无 iOS 后端，事件改由系统框架 / Flutter 推上来 |
+| `src/ffi_gamepad_ios.rs` | 新增：给 Swift `@_silgen_name` 调用的 C ABI（`kgd_gamepad_button` / `_axis` / `_reset` / `_active`） | Swift 采集到的手柄事件要能直接进 Rust；单独成文件是为了不被 `flutter_rust_bridge` 当成 Flutter API 生成包装 |
+| `src/gamepad_ids.rs` | `mod` 不再按平台裁剪 | 纯常量表，移动端也用同一份编号 |
+| `src/flutter_ffi.rs` | 新增 `session_gamepad_button` / `session_gamepad_axis` / `session_gamepad_reset` | 屏幕虚拟手柄走这三个函数，被控端按同一张表回放 |
+| `flutter/lib/mobile/widgets/kgd_game_mode.dart` | 新增：游戏模式面板、帧率面板、码率面板、屏幕虚拟手柄与键位编辑 | 本次六项功能的界面实现 |
+| `flutter/lib/mobile/pages/remote_page.dart` | `⋮` 菜单加入游戏模式 / 帧率 / 码率 / 虚拟显示器四项，会话中叠加虚拟手柄，进入会话后恢复手柄与画质设置 | 同上 |
+| `flutter/ios/Runner/AppDelegate.swift` | 新增 `KgdGamepadBridge`：`GCController` 采集、按键/轴编号映射、`kgd/gamepad` 通道上报连接状态 | iOS 实体手柄直通 |
+| `src/bridge_generated.rs`、`src/bridge_generated.io.rs`、`flutter/lib/generated_bridge.dart`、`flutter/{ios,macos}/Runner/bridge_generated.h` | 用 `flutter_rust_bridge_codegen 1.80.1` 重新生成，并去掉 cbindgen 重复输出的 X11 `XID` / `XserverRegion` / `XRectangle` typedef | 三个新手柄 FFI 需要绑定；重复 typedef 会让 iOS 的 PCH 编译失败 |
 | `src/lib.rs` | `mod log_export` 的平台条件从「非 android/ios」放宽到「非 android」 | 让 iPadOS 也能导出脱敏日志 |
 | `src/flutter_ffi.rs` | 四个日志 FFI（导出 / 开关 / 查状态 / 清除）同上放宽；`main_get_data_dir_ios` 里补 `init_log` 与「上次的日志开关」 | 文件日志要等 `APP_DIR` 就绪才能定路径，且 iOS 原先没有初始化文件日志 |
 | `src/log_export.rs` | `sw_vers`、`system_profiler` 只在 macOS 上探测，其它平台直接给占位 | iOS 上没有这两个可执行文件 |
@@ -251,7 +272,9 @@ ipados-client/
 ## 已知限制
 
 - 只能做控制端，不能作为被控端，见[与 macOS 端的差异](#与-macos-端的差异)。
-- 手柄直通为空实现，UI 保留但无效。
+- 实体手柄直通的**采集**在 iPad 侧已经实现，能否真正打到游戏里取决于被控端有没有虚拟手柄回放（Windows 需 ViGEmBus、Linux 用 uinput、macOS 需虚拟 HID 签名）。被控端不具备时屏幕虚拟手柄仍然可用，但同样依赖这套回放。
+- 码率以 RustDesk 的「基准码率 × 比例」表达，不是绝对限速；某分辨率下能到的上限由协议决定（1080p 约 83 Mbps、4K 约 200 Mbps），对话框会给出当前分辨率的上限。
+- 「以虚拟显示器当远端屏」依赖被控端的 IDD 驱动，且只对 Windows 被控端有效（当前 fork 的 `virtual_display_manager` 只在 Windows 上实现）。
 - 视频为软解，高码率 H.265 会明显发热、掉帧。
 - 未签名 IPA，必须经 TrollStore 安装；无法在未装 TrollStore 的设备上运行。
 - 版本号从 1.0 独立计数，与 macOS 端不共享序列，比较功能时请以提交记录为准。
