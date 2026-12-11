@@ -15,13 +15,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use base::message_proto::{AxisState, ButtonState, GamepadEvent};
 use hbb_common::log;
 
+use crate::client::pad_state::{self, Input, PAD_PHYSICAL};
 use crate::gamepad_ids::{axis, btn};
-
-#[cfg(feature = "flutter")]
-use crate::flutter::sessions;
 
 #[cfg(feature = "flutter")]
 pub type SessionID = crate::flutter_ffi::SessionID;
@@ -207,7 +204,7 @@ pub fn status_json() -> String {
 fn collect(
     pads: &mut HashMap<usize, PadState>,
     ev: gilrs::Event,
-    out: &mut Vec<GamepadEvent>,
+    out: &mut Vec<Input>,
 ) {
     let pad_id = usize::from(ev.id) as u32;
     match ev.event {
@@ -257,7 +254,7 @@ fn set_button(
     pad_id: u32,
     index: u32,
     pressed: bool,
-    out: &mut Vec<GamepadEvent>,
+    out: &mut Vec<Input>,
 ) {
     if index as usize >= btn::COUNT {
         return;
@@ -266,7 +263,7 @@ fn set_button(
         return;
     }
     state.buttons[index as usize] = pressed;
-    out.push(button_event(pad_id, index, pressed));
+    out.push(button_event(index, pressed));
 
     // Digital triggers also drive their analog counterpart.
     let trigger = match index {
@@ -278,7 +275,7 @@ fn set_button(
         let value = if pressed { axis::TRIGGER_MAX } else { 0 };
         if state.axes[trigger_axis as usize] != value {
             state.axes[trigger_axis as usize] = value;
-            out.push(axis_event(pad_id, trigger_axis, value));
+            out.push(axis_event(trigger_axis, value));
         }
     }
 }
@@ -290,13 +287,13 @@ fn set_dpad(
     pad_id: u32,
     x: Option<f32>,
     y: Option<f32>,
-    out: &mut Vec<GamepadEvent>,
+    out: &mut Vec<Input>,
 ) {
     const THRESHOLD: f32 = 0.5;
     let mut apply = |state: &mut PadState, index: u32, pressed: bool| {
         if state.buttons[index as usize] != pressed {
             state.buttons[index as usize] = pressed;
-            out.push(button_event(pad_id, index, pressed));
+            out.push(button_event(index, pressed));
         }
     };
 
@@ -317,7 +314,7 @@ fn set_axis(
     pad_id: u32,
     index: u32,
     value: f32,
-    out: &mut Vec<GamepadEvent>,
+    out: &mut Vec<Input>,
 ) {
     let value = match index {
         axis::LEFT_TRIGGER => normalize_trigger(state, 0, value),
@@ -329,7 +326,7 @@ fn set_axis(
         return;
     }
     state.axes[index as usize] = value;
-    out.push(axis_event(pad_id, index, value));
+    out.push(axis_event(index, value));
 }
 
 /// Sticks are `-1..=1` with a small deadzone around the center.
@@ -378,45 +375,33 @@ fn normalize_trigger(state: &mut PadState, slot: usize, value: f32) -> i32 {
     (normalized * axis::TRIGGER_MAX as f32) as i32
 }
 
-fn button_event(id: u32, index: u32, pressed: bool) -> GamepadEvent {
-    let mut evt = GamepadEvent::new();
-    evt.id = id;
-    let mut button = ButtonState::new();
-    button.index = index;
-    button.pressed = pressed;
-    evt.set_button(button);
-    evt
+fn button_event(index: u32, pressed: bool) -> Input {
+    Input::button(index, pressed)
 }
 
-fn axis_event(id: u32, index: u32, value: i32) -> GamepadEvent {
-    let mut evt = GamepadEvent::new();
-    evt.id = id;
-    let mut state = AxisState::new();
-    state.index = index;
-    state.value = value;
-    evt.set_axis(state);
-    evt
+fn axis_event(index: u32, value: i32) -> Input {
+    Input::axis(index, value)
 }
 
-fn push_all_released(id: u32, state: &PadState, out: &mut Vec<GamepadEvent>) {
+fn push_all_released(state: &PadState, out: &mut Vec<Input>) {
     for (index, &pressed) in state.buttons.iter().enumerate() {
         if pressed {
-            out.push(button_event(id, index as u32, false));
+            out.push(button_event(index as u32, false));
         }
     }
     for index in [axis::LEFT_TRIGGER, axis::RIGHT_TRIGGER] {
         if state.axes[index as usize] != 0 {
-            out.push(axis_event(id, index, 0));
+            out.push(axis_event(index, 0));
         }
     }
 }
 
-fn release_all(pads: &HashMap<usize, PadState>) -> Vec<GamepadEvent> {
+fn release_all(pads: &HashMap<usize, PadState>) -> Vec<Input> {
     let mut out = Vec::new();
-    for (&pad, state) in pads {
-        push_all_released(pad as u32, state, &mut out);
+    for state in pads.values() {
+        push_all_released(state, &mut out);
         for index in [axis::LEFT_X, axis::LEFT_Y, axis::RIGHT_X, axis::RIGHT_Y] {
-            out.push(axis_event(pad as u32, index, axis::CENTER));
+            out.push(axis_event(index, axis::CENTER));
         }
     }
     out
@@ -463,17 +448,10 @@ fn map_axis(ax: gilrs::Axis) -> Option<u32> {
     })
 }
 
-/// Forward one event to the target session (UI builds only).
-#[cfg(feature = "flutter")]
-fn dispatch(session_id: &SessionID, evt: GamepadEvent) {
-    if let Some(session) = sessions::get_session_by_session_id(session_id) {
-        session.send_gamepad_event(evt);
-    }
+/// Forward one input to the target session as a state snapshot (UI builds only).
+fn dispatch(session_id: &SessionID, input: Input) {
+    pad_state::apply(session_id, PAD_PHYSICAL, input);
 }
-
-/// Without the UI there is no session to forward to.
-#[cfg(not(feature = "flutter"))]
-fn dispatch(_session_id: &SessionID, _evt: GamepadEvent) {}
 
 /// Stop the gamepad capture thread.
 pub fn stop_gamepad_capture() {
@@ -482,7 +460,11 @@ pub fn stop_gamepad_capture() {
     // cannot end up with two capture threads running side by side.
     GENERATION.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut target) = TARGET_SESSION_ID.lock() {
-        *target = None;
+        if let Some(id) = target.take() {
+            // 松开远端按着的键，再把该会话的槽位从聚合器里清掉。
+            pad_state::reset(&id, PAD_PHYSICAL);
+            pad_state::forget_session(&id);
+        }
     }
     if let Ok(mut pads) = PAD_NAMES.lock() {
         pads.clear();

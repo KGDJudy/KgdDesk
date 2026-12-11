@@ -103,14 +103,16 @@ mod audio_playback_recovery;
 #[path = "client/tests/audio_state_tests.rs"]
 mod audio_state_tests;
 pub mod file_trait;
+/// 手柄状态聚合：所有输入源共用的「整份快照」发送器（协议见 `GamepadEvent`）。
+pub mod pad_state;
 #[cfg(not(target_env = "ohos"))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod gamepad;
 
 /// 移动端（Android / iOS）没有 gilrs 后端，事件由系统框架直接推上来：
 /// iOS 走 `GameController`（见 `Runner/AppDelegate.swift`），Dart 侧还有一块
-/// 屏幕虚拟手柄。这里只保存「当前会话 + 是否开启」，并把推上来的按键/轴
-/// 原样转给 `GamepadEvent`，1:1 直通到被控端的虚拟手柄。
+/// 屏幕虚拟手柄。这里只保存「当前会话 + 是否开启」，按键 / 轴交给
+/// [`pad_state`] 聚合成被控端认识的整份状态快照。
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod gamepad {
     #[cfg(feature = "flutter")]
@@ -118,10 +120,10 @@ pub mod gamepad {
     #[cfg(not(feature = "flutter"))]
     pub type SessionID = String;
 
-    use base::message_proto::{AxisState, ButtonState, GamepadEvent};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
+    use crate::client::pad_state::{self, Input, PAD_PHYSICAL};
     use crate::gamepad_ids::{axis, btn};
 
     static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -137,7 +139,10 @@ pub mod gamepad {
     pub fn stop_gamepad_capture() {
         RUNNING.store(false, Ordering::SeqCst);
         if let Ok(mut target) = TARGET_SESSION_ID.lock() {
-            *target = None;
+            if let Some(id) = target.take() {
+                pad_state::reset(&id, PAD_PHYSICAL);
+                pad_state::forget_session(&id);
+            }
         }
     }
 
@@ -156,28 +161,8 @@ pub mod gamepad {
         start_gamepad_capture();
     }
 
-    fn button_event(id: u32, index: u32, pressed: bool) -> GamepadEvent {
-        let mut evt = GamepadEvent::new();
-        evt.id = id;
-        let mut button = ButtonState::new();
-        button.index = index;
-        button.pressed = pressed;
-        evt.set_button(button);
-        evt
-    }
-
-    fn axis_event(id: u32, index: u32, value: i32) -> GamepadEvent {
-        let mut evt = GamepadEvent::new();
-        evt.id = id;
-        let mut state = AxisState::new();
-        state.index = index;
-        state.value = value;
-        evt.set_axis(state);
-        evt
-    }
-
     /// 直通开关关闭时丢弃事件，避免手柄在后台凭空按下远端按键。
-    fn dispatch(evt: GamepadEvent) -> bool {
+    fn dispatch(input: Input) -> bool {
         if !RUNNING.load(Ordering::SeqCst) {
             return false;
         }
@@ -188,19 +173,7 @@ pub mod gamepad {
         let Some(session_id) = target else {
             return false;
         };
-        #[cfg(feature = "flutter")]
-        {
-            if let Some(session) = crate::flutter::sessions::get_session_by_session_id(&session_id) {
-                session.send_gamepad_event(evt);
-                return true;
-            }
-            false
-        }
-        #[cfg(not(feature = "flutter"))]
-        {
-            let _ = (session_id, evt);
-            false
-        }
+        pad_state::apply(&session_id, PAD_PHYSICAL, input)
     }
 
     /// 实体手柄按键（`index` 见 `crate::gamepad_ids::btn`）。
@@ -208,7 +181,10 @@ pub mod gamepad {
         if index as usize >= btn::COUNT {
             return false;
         }
-        dispatch(button_event(id, index, pressed))
+        // `id` 只用于日志：被控端（ViGEm / uinput）目前只回放一个手柄，
+        // 物理手柄统一占槽位 0，与鸿蒙版一致。
+        let _ = id;
+        dispatch(Input::button(index, pressed))
     }
 
     /// 实体手柄轴（`index` 见 `crate::gamepad_ids::axis`，摇杆 ±32767，扳机 0..=32767）。
@@ -216,21 +192,24 @@ pub mod gamepad {
         if index as usize >= axis::COUNT {
             return false;
         }
+        let _ = id;
         let value = if index == axis::LEFT_TRIGGER || index == axis::RIGHT_TRIGGER {
             value.clamp(0, axis::TRIGGER_MAX)
         } else {
             value.clamp(-axis::TRIGGER_MAX, axis::TRIGGER_MAX)
         };
-        dispatch(axis_event(id, index, value))
+        dispatch(Input::axis(index, value))
     }
 
-    /// 松开该手柄按下的所有键、扳机归零（断连 / 关开关 / 切后台时用）。
+    /// 松开该手柄按下的所有键、摇杆回中、扳机归零（断连 / 关开关 / 切后台时用）。
     pub fn push_reset(id: u32) {
-        for index in 0..btn::COUNT as u32 {
-            dispatch(button_event(id, index, false));
-        }
-        for index in 0..axis::COUNT as u32 {
-            dispatch(axis_event(id, index, axis::CENTER));
+        let _ = id;
+        let target = TARGET_SESSION_ID
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(session_id) = target {
+            pad_state::reset(&session_id, PAD_PHYSICAL);
         }
     }
 }

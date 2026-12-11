@@ -67,12 +67,12 @@ final class KgdGamepadBridge {
 
   private init() {}
 
-  /// 手柄编号：屏幕虚拟手柄固定 0，实体手柄从 1 开始，保证两端各自独立的虚拟手柄。
+  /// 手柄槽位：实体手柄从 0 开始，屏幕虚拟手柄固定 1（与鸿蒙版一致）。
   private func id(for controller: GCController) -> UInt32 {
     let key = ObjectIdentifier(controller)
     if let id = ids[key] { return id }
     let used = Set(ids.values)
-    var candidate: UInt32 = 1
+    var candidate: UInt32 = 0
     while used.contains(candidate) { candidate += 1 }
     ids[key] = candidate
     return candidate

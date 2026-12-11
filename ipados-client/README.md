@@ -22,7 +22,7 @@
 
 ## 当前版本
 
-**1.0**（构建号 8）
+**1.0**（构建号 9）
 
 iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端功能集差别大，绑在一起只会让版本号失去意义。要改版本号，改 `flutter/lib/mobile/pages/settings_page.dart` 里的 `kIpadOsVersion`，并在打包时同步 `--build-name`。
 
@@ -52,13 +52,14 @@ iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端�
 
 入口在远控会话的 `⋮` 菜单里，几块能力各自独立开关：
 
-- **屏幕虚拟手柄**：叠加在远控画面上的一整套手柄，包括左右摇杆、十字键、ABXY、LB/RB/LT/RT、返回/菜单键和一个 `STEAM` 按钮。按键与摇杆按 `src/gamepad_ids.rs` 的编号，以 `gamepad_event` 原样发给被控端，由被控端回放成一个本地虚拟手柄。
+- **屏幕虚拟手柄**：叠加在远控画面上的一整套手柄，包括左右摇杆、十字键、ABXY、LB/RB/LT/RT、返回/菜单键和一个 `STEAM` 按钮。按键与摇杆按 `src/gamepad_ids.rs` 的编号，由 `src/client/pad_state.rs` 聚合成**整份状态快照**再以 `gamepad_event` 发给被控端，由被控端回放成一个本地虚拟手柄。
+- **协议与鸿蒙版逐字节一致**：`GamepadEvent` 是快照而不是增量事件——`pad` 槽位（**实体手柄 0 / 屏幕手柄 1**）、`buttons` 用 XInput 位掩码（A=4096、B=8192、X=16384、Y=32768、LB=256、RB=512、BACK=32、START=16、GUIDE=1024、L3=64、R3=128、十字键 1/2/4/8）、四根摇杆 `-32768..32767`、扳机 `0..255`。字段号相同但类型不同时 protobuf 会静默丢弃，这正是早期"手柄完全没反应"的原因；现在与 `KgdDesk-Kaihong` 的 proto 完全对齐，鸿蒙能用的被控端 iPad 也能用。
 - **键位修改**：`⋮ → 游戏模式 → 虚拟手柄键位修改`，每个键位都能拖动摆位、双指缩放改大小，布局存在本地选项里，退出会话后仍然保留，可一键恢复默认。手柄区域会独占触摸，不会顺带点到远端桌面。
 - **Steam 大屏**：`STEAM` 按钮或 `游戏模式 → 打开 Steam 大屏模式` 会让 Windows 被控端执行 `steam://open/bigpicture`（走 Win+R，不需要在被控端装任何东西）。
-- **物理手柄直通**：iPadOS 用系统 `GameController` 框架采集 Xbox / DualShock / DualSense / MFi 手柄，按键与摇杆按同一张编号表推给 Rust，再以 `gamepad_event` 直通给被控端，不做按键重映射。手柄先按系统设置里的蓝牙配对，配好后 `游戏模式` 里会显示已连接的设备名。
+- **物理手柄直通**：iPadOS 用系统 `GameController` 框架采集 Xbox / DualShock / DualSense / MFi 手柄，按键与摇杆按同一张编号表推给 Rust（槽位 0），再由 `pad_state` 聚合成快照直通给被控端，不做按键重映射。手柄先按系统设置里的蓝牙配对，配好后 `游戏模式` 里会显示已连接的设备名。
 - **虚拟显示器开关**：`游戏模式 → 以虚拟显示器当远端屏（已开启 / 已关闭）`，和 `⋮` 菜单里的是同一个开关；连上 Windows 被控端时不会自动插屏，要在这里（或 `⋮`）主动打开。
 
-直通能否生效，取决于**被控端**有没有手柄回放能力：必须是带手柄后端的 KgdDesk 构建（**原版 RustDesk 没有这套后端，收到 `gamepad_event` 会直接忽略**）。Windows 还需要 ViGEmBus 驱动与 `ViGEmClient.dll`，Linux 用 `uinput`（内核自带），macOS 需要带 `com.apple.developer.hid.virtual.device` 权限的签名。被控端不具备时手柄事件会被丢弃，屏幕虚拟手柄和实体手柄都不会有反应；iPad 侧日志里仍能看到 `gamepad event #N`，可据此判断事件确实已发出。
+直通能否生效，取决于**被控端**有没有手柄回放能力：必须是带手柄后端的 KgdDesk 构建（**原版 RustDesk 没有这套后端，收到 `gamepad_event` 会直接忽略**）。Windows 还需要 ViGEmBus 驱动与 `ViGEmClient.dll`，Linux 用 `uinput`（内核自带），macOS 需要带 `com.apple.developer.hid.virtual.device` 权限的签名。被控端不具备时手柄事件会被丢弃，屏幕虚拟手柄和实体手柄都不会有反应；iPad 侧日志里仍能看到 `gamepad state #N pad=1 buttons=0x1000 ...`，可据此判断事件确实已发出。
 
 ## 安装
 
@@ -103,7 +104,7 @@ Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
 
 `Info.plist` 打开了 `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace`，这两个目录在 **「文件」App → 我的 iPad → KgdDesk** 里可见。导出日志时会拉起系统的「存储到文件」面板（`UIDocumentPickerViewController` 的导出模式），可以自己选保存目录；取消保存时文件仍留在 `Documents/exports`，也可以在「文件」App 里长按分享。
 
-帧率、码率、手柄事件都会留痕：`flutter: set custom fps -> N`、`flutter: set custom image quality -> percent N`、`gamepad event #N ...`。排查「点了没生效」时先看这三行有没有出现——出现了说明指令已经出了 iPad，问题在被控端；没出现才是界面没发出去。
+帧率、码率、手柄事件都会留痕：`flutter: set custom fps -> N`、`flutter: set custom image quality -> percent N`、`gamepad state #N pad=1 buttons=0x1000 lx=... connected=true`。排查「点了没生效」时先看这三行有没有出现——出现了说明指令已经出了 iPad，问题在被控端；没出现才是界面没发出去。
 
 日志正文里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络——iPad 上是软解，这条尤其有用。
 
@@ -227,8 +228,12 @@ iPadOS 端与 `macos-client/` 的差异只有下面这些，其余文件逐字�
 | `src/client.rs` | `gamepad` 模块按 `#[cfg(not(any(android, ios)))]` 保留原实现，iOS/Android 用 stub，stub 里补上 `push_button` / `push_axis` / `push_reset` 与「当前会话 + 直通开关」状态 | `gilrs` 无 iOS 后端，事件改由系统框架 / Flutter 推上来 |
 | `src/client/io_loop.rs` | iOS 上跳过首帧后的 `virtual-display` 自动补发 | 上游会把「上次开过的虚拟屏」在重连时自动插上，iPad 端只在用户主动开启时才创建 |
 | `src/ffi_gamepad_ios.rs` | 新增：给 Swift `@_silgen_name` 调用的 C ABI（`kgd_gamepad_button` / `_axis` / `_reset` / `_active`） | Swift 采集到的手柄事件要能直接进 Rust；单独成文件是为了不被 `flutter_rust_bridge` 当成 Flutter API 生成包装 |
-| `src/gamepad_ids.rs` | `mod` 不再按平台裁剪 | 纯常量表，移动端也用同一份编号 |
-| `src/flutter_ffi.rs` | 新增 `session_gamepad_button` / `session_gamepad_axis` / `session_gamepad_reset` | 屏幕虚拟手柄走这三个函数，被控端按同一张表回放 |
+| `libs/base/protos/message.proto` | `GamepadEvent` 从「`button`/`axis` 增量事件」改为**整份状态快照**（`pad` / `buttons` 位掩码 / 四轴 / 双扳机 / `connected`），字段号与类型逐字对齐 `KgdDesk-Kaihong` 的 `vendor/hbb_common` | 被控端 Windows KgdDesk 只认快照；旧定义字段号相同但类型不同，protobuf 会静默丢弃，表现为「手柄完全没反应」 |
+| `src/gamepad_ids.rs` | 保留按键序号（0..=18）供 Swift / Dart / gilrs 使用，新增 XInput 位常量与 `bit_of` / `index_of` 映射 | 输入层按序号上报，协议层按位掩码发送，两端各自清楚 |
+| `src/client/pad_state.rs` | 新增：按 `(会话, 槽位)` 维护完整快照，逐键/逐轴更新后只在状态变化时发一条 `GamepadEvent`，并打 `gamepad state #N` 日志；槽位约定实体 0 / 屏幕 1 | 屏幕手柄、Swift 实体手柄、gilrs 三个输入源汇到一处，协议只有一份实现，重复/抖动自动去重 |
+| `src/client.rs`、`src/client/gamepad.rs`、`src/flutter_ffi.rs` | 三个输入源改为调用 `pad_state`，删除各自的 `GamepadEvent` 构造；`session_gamepad_button/axis/reset` 签名不变 | 输入层不需要知道协议细节；Dart 侧改动最小 |
+| `src/server/gamepad.rs` | `handle_gamepad` 收到快照后与上一份快照 diff，再按按键序号调用 uinput / ViGEm / 虚拟 HID 后端 | 后端仍是逐键/逐轴注入，协议换成快照后由这里还原 |
+| `src/flutter_ffi.rs` | 新增 `session_gamepad_button` / `session_gamepad_axis` / `session_gamepad_reset` | 屏幕虚拟手柄走这三个函数，事件统一进 `pad_state` |
 | `flutter/lib/mobile/widgets/kgd_game_mode.dart` | 新增：游戏模式面板（含虚拟显示器开关）、帧率面板、码率面板、屏幕虚拟手柄与键位编辑；面板状态放在 `show` 的 builder 外 | 本次功能的界面实现；状态写在 builder 里会被每次 `setState` 重置，表现为「点了没反应」 |
 | `flutter/lib/mobile/pages/remote_page.dart` | `⋮` 菜单加入游戏模式 / 帧率 / 码率 / 虚拟显示器四项，会话中叠加虚拟手柄，进入会话后恢复手柄与画质设置 | 同上 |
 | `flutter/ios/Runner/AppDelegate.swift` | 新增 `KgdGamepadBridge`：`GCController` 采集、按键/轴编号映射、`kgd/gamepad` 通道上报连接状态 | iOS 实体手柄直通 |

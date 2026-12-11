@@ -1048,111 +1048,30 @@ pub fn main_gamepad_status() -> String {
 // 两条路最终都落到同一个 `msg.set_gamepad_event(...)`，被控端按同一张表回放。
 // ---------------------------------------------------------------------------
 
-fn gamepad_message(
-    id: u32,
-    index: u32,
-    kind: GamepadKind,
-    value: i32,
-) -> base::message_proto::GamepadEvent {
-    use base::message_proto::{AxisState, ButtonState, GamepadEvent};
-    let mut evt = GamepadEvent::new();
-    evt.id = id;
-    match kind {
-        GamepadKind::Button => {
-            let mut button = ButtonState::new();
-            button.index = index;
-            button.pressed = value != 0;
-            evt.set_button(button);
-        }
-        GamepadKind::Axis => {
-            let mut state = AxisState::new();
-            state.index = index;
-            state.value = value;
-            evt.set_axis(state);
-        }
-    }
-    evt
-}
-
-enum GamepadKind {
-    Button,
-    Axis,
-}
-
-fn send_gamepad_event(session_id: SessionID, evt: base::message_proto::GamepadEvent) {
-    // 留痕：屏幕虚拟手柄/实体手柄的事件有没有真的出 Rust。
-    // 被控端不支持手柄回放时这里照样会打日志，正好用来区分
-    // 「客户端没发」和「被控端丢了」两种情况。前 20 个全记，之后每 200 个记一次。
-    static GAMEPAD_EVENT_SEQ: std::sync::atomic::AtomicUsize =
-        std::sync::atomic::AtomicUsize::new(0);
-    let seq = GAMEPAD_EVENT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if seq <= 20 || seq % 200 == 0 {
-        use base::message_proto::gamepad_event::Union;
-        match &evt.union {
-            Some(Union::Button(b)) => log::info!(
-                "gamepad event #{} button id={} index={} pressed={}",
-                seq,
-                evt.id,
-                b.index,
-                b.pressed
-            ),
-            Some(Union::Axis(a)) => log::info!(
-                "gamepad event #{} axis id={} index={} value={}",
-                seq,
-                evt.id,
-                a.index,
-                a.value
-            ),
-            _ => log::info!("gamepad event #{} unknown", seq),
-        }
-    }
-    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        session.send_gamepad_event(evt);
-    } else {
-        log::warn!(
-            "gamepad event #{} dropped: session {:?} not found",
-            seq,
-            session_id
-        );
-    }
-}
-
-/// 虚拟手柄按键：`id` 是手柄编号（屏幕手柄固定 0，实体手柄从 1 起），
-/// `index` 取 `crate::gamepad_ids::btn` 里的常量。
+/// 屏幕虚拟手柄按键：`id` 是手柄槽位（屏幕手柄 = 1，实体手柄 = 0，与鸿蒙版
+/// 一致），`index` 取 `crate::gamepad_ids::btn` 里的常量。
+///
+/// 真正的发送在 `crate::client::pad_state`：它把逐键/逐轴输入整理成整份状态
+/// 快照（Windows KgdDesk 只认快照，增量事件会被静默丢弃）。
 pub fn session_gamepad_button(session_id: SessionID, id: u32, index: u32, pressed: bool) {
-    send_gamepad_event(
-        session_id,
-        gamepad_message(id, index, GamepadKind::Button, pressed as i32),
-    );
+    crate::client::pad_state::apply(&session_id, id, crate::client::pad_state::Input::button(index, pressed));
 }
 
 /// 虚拟手柄摇杆/扳机：摇杆值域 -32767..=32767，扳机 0..=32767。
 pub fn session_gamepad_axis(session_id: SessionID, id: u32, index: u32, value: i32) {
-    let value = if index == crate::gamepad_ids::axis::LEFT_TRIGGER
-        || index == crate::gamepad_ids::axis::RIGHT_TRIGGER
-    {
-        value.clamp(0, crate::gamepad_ids::axis::TRIGGER_MAX)
+    use crate::gamepad_ids::axis;
+    let value = if index == axis::LEFT_TRIGGER || index == axis::RIGHT_TRIGGER {
+        value.clamp(0, axis::TRIGGER_MAX)
     } else {
-        value.clamp(
-            -crate::gamepad_ids::axis::TRIGGER_MAX,
-            crate::gamepad_ids::axis::TRIGGER_MAX,
-        )
+        value.clamp(-axis::TRIGGER_MAX, axis::TRIGGER_MAX)
     };
-    send_gamepad_event(
-        session_id,
-        gamepad_message(id, index, GamepadKind::Axis, value),
-    );
+    crate::client::pad_state::apply(&session_id, id, crate::client::pad_state::Input::axis(index, value));
 }
 
-/// 松开该手柄所有按键、摇杆回中、扳机归零。会话结束或关闭手柄时调用，
-/// 否则远端会停在一个「一直按着」的状态。
+/// 松开该手柄所有按键、摇杆回中、扳机归零，并告诉被控端该槽位已断开。
+/// 会话结束或关闭手柄时调用，否则远端会停在一个「一直按着」的状态。
 pub fn session_gamepad_reset(session_id: SessionID, id: u32) {
-    for index in 0..crate::gamepad_ids::btn::COUNT as u32 {
-        session_gamepad_button(session_id, id, index, false);
-    }
-    for index in 0..crate::gamepad_ids::axis::COUNT as u32 {
-        session_gamepad_axis(session_id, id, index, crate::gamepad_ids::axis::CENTER);
-    }
+    crate::client::pad_state::reset(&session_id, id);
 }
 
 /// 实体手柄（iOS `GameController`）的 C 入口在 `src/ffi_gamepad_ios.rs`：

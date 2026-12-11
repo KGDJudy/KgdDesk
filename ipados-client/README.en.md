@@ -22,7 +22,7 @@ The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only add
 
 ## Current Release
 
-**1.0** (build 8)
+**1.0** (build 9)
 
 The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: the two clients have quite different capability sets, so a shared sequence would only make the number meaningless. To bump it, change `kIpadOsVersion` in `flutter/lib/mobile/pages/settings_page.dart` and pass the matching `--build-name`.
 
@@ -52,13 +52,14 @@ The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: t
 
 All four pieces live in the session's `⋮` menu and are independent toggles:
 
-- **On-screen gamepad** — two sticks, d-pad, ABXY, LB/RB/LT/RT, back/start and a `STEAM` button drawn over the remote canvas. Buttons and sticks use the ids from `src/gamepad_ids.rs` and are sent as `gamepad_event`, replayed by the peer as a local virtual pad.
+- **On-screen gamepad** — two sticks, d-pad, ABXY, LB/RB/LT/RT, back/start and a `STEAM` button drawn over the remote canvas. Buttons and sticks use the ids from `src/gamepad_ids.rs`; `src/client/pad_state.rs` folds them into a **full state snapshot** that is sent as `gamepad_event` and replayed by the peer as a local virtual pad.
+- **Wire-compatible with the HarmonyOS client** — `GamepadEvent` carries state, not deltas: a `pad` slot (**physical 0 / on-screen 1**), `buttons` as an XInput bitmask (A=4096, B=8192, X=16384, Y=32768, LB=256, RB=512, BACK=32, START=16, GUIDE=1024, L3=64, R3=128, d-pad 1/2/4/8), four sticks in `-32768..32767` and triggers in `0..255`. Same field numbers with different types make protobuf drop the field silently, which is exactly why the pad used to do nothing at all; the definition now matches `KgdDesk-Kaihong` byte for byte, so any peer that works with the HarmonyOS client works here too.
 - **Key layout editor** — `⋮ → Game mode → Edit gamepad layout`: drag any key, pinch to resize, layout is stored in local options and restored next session, with a reset to default. The pad claims touch input, so tapping it never clicks the remote desktop underneath.
 - **Steam Big Picture** — the `STEAM` button (or `Game mode → Open Steam Big Picture`) makes a Windows peer run `steam://open/bigpicture` through Win+R; nothing needs to be installed on the peer.
-- **Physical gamepad passthrough** — iPadOS captures Xbox / DualShock / DualSense / MFi controllers with the system `GameController` framework and forwards buttons and axes with the same id table, 1:1, no remapping. Pair the controller in system Bluetooth settings first; connected device names show up in Game mode.
+- **Physical gamepad passthrough** — iPadOS captures Xbox / DualShock / DualSense / MFi controllers with the system `GameController` framework and forwards buttons and axes with the same id table to slot 0, where `pad_state` folds them into a snapshot, 1:1, no remapping. Pair the controller in system Bluetooth settings first; connected device names show up in Game mode.
 - **Virtual display switch** — `Game mode → Use virtual display as remote screen (on / off)` is the same toggle as in the `⋮` menu; nothing is plugged in on connect, you open it explicitly here or in `⋮`.
 
-Whether passthrough reaches the game depends on the **peer** running a KgdDesk build that includes the gamepad backend — **stock RustDesk has none and silently ignores `gamepad_event`**. On Windows it additionally needs the ViGEmBus driver plus `ViGEmClient.dll`; Linux uses `uinput`, macOS needs a HID device signed with `com.apple.developer.hid.virtual.device`. Without it nothing reaches the game, neither from the on-screen pad nor from a physical controller; the iPad log still shows `gamepad event #N`, which tells you the events did leave the device.
+Whether passthrough reaches the game depends on the **peer** running a KgdDesk build that includes the gamepad backend — **stock RustDesk has none and silently ignores `gamepad_event`**. On Windows it additionally needs the ViGEmBus driver plus `ViGEmClient.dll`; Linux uses `uinput`, macOS needs a HID device signed with `com.apple.developer.hid.virtual.device`. Without it nothing reaches the game, neither from the on-screen pad nor from a physical controller; the iPad log still shows `gamepad state #N pad=1 buttons=0x1000 ...`, which tells you the events did leave the device.
 
 ## Installation
 
@@ -103,7 +104,7 @@ Documents/exports/  exported KgdDesk-logs-ios-<timestamp>.txt
 
 `Info.plist` enables `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so both folders show up under **Files → On My iPad → KgdDesk**. Exporting raises the system "Save to Files" sheet (`UIDocumentPickerViewController` in export mode) so you pick the folder yourself; if you cancel, the file stays in `Documents/exports` and can still be shared with a long press from the Files app.
 
-Frame rate, bitrate and gamepad events are all traced: `flutter: set custom fps -> N`, `flutter: set custom image quality -> percent N` and `gamepad event #N ...`. When something "does not apply", check these three first: if they show up, the command left the iPad and the peer is the problem; if not, the UI never sent it.
+Frame rate, bitrate and gamepad events are all traced: `flutter: set custom fps -> N`, `flutter: set custom image quality -> percent N` and `gamepad state #N pad=1 buttons=0x1000 lx=... connected=true`. When something "does not apply", check these three first: if they show up, the command left the iPad and the peer is the problem; if not, the UI never sent it.
 
 The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — on iPad that is software decoding, so this line matters.
 

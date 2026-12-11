@@ -34,8 +34,15 @@ const String kKgdOptionPhysicalGamepad = 'kgd-physical-gamepad';
 const String kKgdOptionFpsMode = 'kgd-fps-mode';
 const String kKgdOptionBitrateMode = 'kgd-bitrate-mode';
 
-/// 屏幕虚拟手柄的手柄编号（实体手柄从 1 开始，避免两边抢同一路）。
-const int kKgdScreenPadId = 0;
+/// 屏幕虚拟手柄的手柄槽位。
+///
+/// 与鸿蒙版完全一致：**实体手柄占槽位 0，屏幕手柄占槽位 1**。被控端按槽位
+/// 回放到自己的虚拟手柄上，两边抢同一路会出现「实体手柄一动，屏幕手柄状态
+/// 被顶掉」的问题。
+const int kKgdScreenPadId = 1;
+
+/// 实体手柄的槽位（与鸿蒙版一致）。
+const int kKgdPhysicalPadId = 0;
 
 // ---------------------------------------------------------------------------
 // 全局状态：远控页叠不叠加手柄、是否在编辑键位、实体手柄是否直通
@@ -136,7 +143,7 @@ Future<void> kgdSetPhysicalGamepad(FFI ffi, SessionID sessionId, bool on) async 
   if (on) {
     await bind.sessionStartGamepadCapture(sessionId: sessionId);
   } else {
-    await bind.sessionGamepadReset(sessionId: sessionId, id: 1);
+    await bind.sessionGamepadReset(sessionId: sessionId, id: kKgdPhysicalPadId);
     await bind.sessionStopGamepadCapture();
   }
 }
@@ -182,7 +189,7 @@ Future<void> kgdReleaseGamepad(SessionID sessionId) async {
     await kgdPadReset(sessionId);
   }
   if (kgdPhysicalGamepadOn.value) {
-    await bind.sessionGamepadReset(sessionId: sessionId, id: 1);
+    await bind.sessionGamepadReset(sessionId: sessionId, id: kKgdPhysicalPadId);
     await bind.sessionStopGamepadCapture();
   }
 }
