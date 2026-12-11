@@ -134,6 +134,18 @@ typedef struct _Dart_Handle* Dart_Handle;
 
 #define VIDEO_QUEUE_SIZE 120
 
+/**
+ * 视频队列软上限的**最小**值。
+ *
+ * 队列容量 120 帧初衷是抗抖动，但在 90fps/4K 下等于几秒延迟，所以要有软上限。
+ * 但固定 8 帧太紧了：被控端刚换分辨率/刚重建编码器那一下会连着吐出十几帧，
+ * 8 帧的缓冲一撞就丢帧 → 丢帧=丢参考帧 → 客户端只能等关键帧（硬件编码器默认
+ * GOP 是无限大，只能靠重建编码器拿关键帧）→ 画面卡 1 秒。
+ * 实测日志里就是「每秒丢一次、每次卡一秒」，帧率掉到 20 上下。
+ * 现在按解码能力换算缓冲深度，见 [`video_queue_soft_limit`]。
+ */
+#define VIDEO_QUEUE_SOFT_LIMIT 8
+
 #define AUDIO_BUFFER_MS 3000
 
 #define TOKEN_BYTES 32
@@ -614,6 +626,20 @@ void wire_session_stop_gamepad_capture(int64_t port_);
 
 void wire_main_gamepad_status(int64_t port_);
 
+void wire_session_gamepad_button(int64_t port_,
+                                 struct wire_uint_8_list *session_id,
+                                 uint32_t id,
+                                 uint32_t index,
+                                 bool pressed);
+
+void wire_session_gamepad_axis(int64_t port_,
+                               struct wire_uint_8_list *session_id,
+                               uint32_t id,
+                               uint32_t index,
+                               int32_t value);
+
+void wire_session_gamepad_reset(int64_t port_, struct wire_uint_8_list *session_id, uint32_t id);
+
 void wire_session_set_size(int64_t port_,
                            struct wire_uint_8_list *session_id,
                            uintptr_t display,
@@ -1016,6 +1042,12 @@ void wire_main_install_service(int64_t port_);
 
 void wire_main_export_logs(int64_t port_);
 
+WireSyncReturn wire_main_set_logging_enabled(bool enabled);
+
+WireSyncReturn wire_main_is_logging_enabled(void);
+
+void wire_main_clear_history_logs(int64_t port_);
+
 WireSyncReturn wire_main_is_process_trusted(bool prompt);
 
 WireSyncReturn wire_main_is_can_screen_recording(bool prompt);
@@ -1186,6 +1218,41 @@ int32_t get_rustdesk_app_name(uint16_t *buffer, int32_t length);
 
 const uint8_t *session_get_rgba(const uint32_t *session_uuid_str, uintptr_t display);
 
+/**
+ * 实体手柄按键。返回 1 表示已转发给远端，0 表示直通关闭 / 没有活动会话。
+ */
+uint32_t kgd_gamepad_button(uint32_t id,
+                            uint32_t index,
+                            uint32_t pressed);
+
+/**
+ * 实体手柄摇杆 / 扳机。
+ */
+uint32_t kgd_gamepad_axis(uint32_t id, uint32_t index, int32_t value);
+
+/**
+ * 松开该手柄全部按键、摇杆回中、扳机归零。
+ */
+void kgd_gamepad_reset(uint32_t id);
+
+/**
+ * 实体手柄直通是否已开启（Swift 侧断线 / 切后台时据此决定要不要先松键）。
+ */
+uint32_t kgd_gamepad_active(void);
+
+extern XserverRegion XFixesCreateRegion(Display *dpy,
+                                        struct XRectangle *rectangles,
+                                        int nrectangles);
+
+extern void XFixesDestroyRegion(Display *dpy, XserverRegion region);
+
+extern void XFixesSetWindowShapeRegion(Display *dpy,
+                                       XID win,
+                                       int shape_kind,
+                                       int x_off,
+                                       int y_off,
+                                       XserverRegion region);
+
 extern XserverRegion XFixesCreateRegion(Display *dpy,
                                         struct XRectangle *rectangles,
                                         int nrectangles);
@@ -1298,6 +1365,9 @@ static int64_t dummy_method_to_enforce_bundling(void) {
     dummy_var ^= ((int64_t) (void*) wire_session_start_gamepad_capture);
     dummy_var ^= ((int64_t) (void*) wire_session_stop_gamepad_capture);
     dummy_var ^= ((int64_t) (void*) wire_main_gamepad_status);
+    dummy_var ^= ((int64_t) (void*) wire_session_gamepad_button);
+    dummy_var ^= ((int64_t) (void*) wire_session_gamepad_axis);
+    dummy_var ^= ((int64_t) (void*) wire_session_gamepad_reset);
     dummy_var ^= ((int64_t) (void*) wire_session_set_size);
     dummy_var ^= ((int64_t) (void*) wire_session_send_selected_session_id);
     dummy_var ^= ((int64_t) (void*) wire_main_get_sound_inputs);
@@ -1461,6 +1531,9 @@ static int64_t dummy_method_to_enforce_bundling(void) {
     dummy_var ^= ((int64_t) (void*) wire_main_is_installed_daemon);
     dummy_var ^= ((int64_t) (void*) wire_main_install_service);
     dummy_var ^= ((int64_t) (void*) wire_main_export_logs);
+    dummy_var ^= ((int64_t) (void*) wire_main_set_logging_enabled);
+    dummy_var ^= ((int64_t) (void*) wire_main_is_logging_enabled);
+    dummy_var ^= ((int64_t) (void*) wire_main_clear_history_logs);
     dummy_var ^= ((int64_t) (void*) wire_main_is_process_trusted);
     dummy_var ^= ((int64_t) (void*) wire_main_is_can_screen_recording);
     dummy_var ^= ((int64_t) (void*) wire_main_is_can_input_monitoring);

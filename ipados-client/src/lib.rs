@@ -2,7 +2,9 @@
 mod audio_resampler;
 mod keyboard;
 /// Platform-neutral gamepad button / axis ids shared by both ends.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+///
+/// 纯常量表，移动端（屏幕虚拟手柄 / iOS GameController）也要用同一份编号，
+/// 所以不按平台裁剪。
 mod gamepad_ids;
 /// cbindgen:ignore
 pub mod platform;
@@ -47,6 +49,8 @@ mod bridge_generated;
 pub mod flutter;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 pub mod flutter_ffi;
+#[cfg(target_os = "ios")]
+mod ffi_gamepad_ios;
 use common::*;
 mod auth_2fa;
 mod trusted_devices;

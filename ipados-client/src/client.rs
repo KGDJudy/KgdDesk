@@ -107,8 +107,10 @@ pub mod file_trait;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod gamepad;
 
-/// 移动端（Android / iOS）没有 gilrs 后端，手柄直通是空实现：
-/// 这层 stub 只是让 FFI 与 UI 的调用保持可用，不影响远控主链路。
+/// 移动端（Android / iOS）没有 gilrs 后端，事件由系统框架直接推上来：
+/// iOS 走 `GameController`（见 `Runner/AppDelegate.swift`），Dart 侧还有一块
+/// 屏幕虚拟手柄。这里只保存「当前会话 + 是否开启」，并把推上来的按键/轴
+/// 原样转给 `GamepadEvent`，1:1 直通到被控端的虚拟手柄。
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod gamepad {
     #[cfg(feature = "flutter")]
@@ -116,15 +118,121 @@ pub mod gamepad {
     #[cfg(not(feature = "flutter"))]
     pub type SessionID = String;
 
-    pub fn start_gamepad_capture() {}
-    pub fn stop_gamepad_capture() {}
-    pub fn is_gamepad_capture_running() -> bool {
-        false
+    use base::message_proto::{AxisState, ButtonState, GamepadEvent};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    use crate::gamepad_ids::{axis, btn};
+
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+
+    lazy_static::lazy_static! {
+        static ref TARGET_SESSION_ID: Mutex<Option<SessionID>> = Mutex::new(None);
     }
+
+    pub fn start_gamepad_capture() {
+        RUNNING.store(true, Ordering::SeqCst);
+    }
+
+    pub fn stop_gamepad_capture() {
+        RUNNING.store(false, Ordering::SeqCst);
+        if let Ok(mut target) = TARGET_SESSION_ID.lock() {
+            *target = None;
+        }
+    }
+
+    pub fn is_gamepad_capture_running() -> bool {
+        RUNNING.load(Ordering::SeqCst)
+    }
+
     pub fn status_json() -> String {
         "[]".to_owned()
     }
-    pub fn set_gamepad_target_session(_session_id: SessionID) {}
+
+    pub fn set_gamepad_target_session(session_id: SessionID) {
+        if let Ok(mut target) = TARGET_SESSION_ID.lock() {
+            *target = Some(session_id);
+        }
+        start_gamepad_capture();
+    }
+
+    fn button_event(id: u32, index: u32, pressed: bool) -> GamepadEvent {
+        let mut evt = GamepadEvent::new();
+        evt.id = id;
+        let mut button = ButtonState::new();
+        button.index = index;
+        button.pressed = pressed;
+        evt.set_button(button);
+        evt
+    }
+
+    fn axis_event(id: u32, index: u32, value: i32) -> GamepadEvent {
+        let mut evt = GamepadEvent::new();
+        evt.id = id;
+        let mut state = AxisState::new();
+        state.index = index;
+        state.value = value;
+        evt.set_axis(state);
+        evt
+    }
+
+    /// 直通开关关闭时丢弃事件，避免手柄在后台凭空按下远端按键。
+    fn dispatch(evt: GamepadEvent) -> bool {
+        if !RUNNING.load(Ordering::SeqCst) {
+            return false;
+        }
+        let target = TARGET_SESSION_ID
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        let Some(session_id) = target else {
+            return false;
+        };
+        #[cfg(feature = "flutter")]
+        {
+            if let Some(session) = crate::flutter::sessions::get_session_by_session_id(&session_id) {
+                session.send_gamepad_event(evt);
+                return true;
+            }
+            false
+        }
+        #[cfg(not(feature = "flutter"))]
+        {
+            let _ = (session_id, evt);
+            false
+        }
+    }
+
+    /// 实体手柄按键（`index` 见 `crate::gamepad_ids::btn`）。
+    pub fn push_button(id: u32, index: u32, pressed: bool) -> bool {
+        if index as usize >= btn::COUNT {
+            return false;
+        }
+        dispatch(button_event(id, index, pressed))
+    }
+
+    /// 实体手柄轴（`index` 见 `crate::gamepad_ids::axis`，摇杆 ±32767，扳机 0..=32767）。
+    pub fn push_axis(id: u32, index: u32, value: i32) -> bool {
+        if index as usize >= axis::COUNT {
+            return false;
+        }
+        let value = if index == axis::LEFT_TRIGGER || index == axis::RIGHT_TRIGGER {
+            value.clamp(0, axis::TRIGGER_MAX)
+        } else {
+            value.clamp(-axis::TRIGGER_MAX, axis::TRIGGER_MAX)
+        };
+        dispatch(axis_event(id, index, value))
+    }
+
+    /// 松开该手柄按下的所有键、扳机归零（断连 / 关开关 / 切后台时用）。
+    pub fn push_reset(id: u32) {
+        for index in 0..btn::COUNT as u32 {
+            dispatch(button_event(id, index, false));
+        }
+        for index in 0..axis::COUNT as u32 {
+            dispatch(axis_event(id, index, axis::CENTER));
+        }
+    }
 }
 pub mod helper;
 pub mod io_loop;

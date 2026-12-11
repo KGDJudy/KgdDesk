@@ -1018,6 +1018,95 @@ pub fn main_gamepad_status() -> String {
     return "{\"available\":false}".to_owned();
 }
 
+// ---------------------------------------------------------------------------
+// 屏幕虚拟手柄 / iOS 实体手柄
+//
+// 远控协议里手柄是 `Message.gamepad_event`（见 `crate::gamepad_ids`）。桌面端由
+// gilrs 采集，移动端没有 gilrs，所以事件分别来自：
+//   * Flutter 画在屏幕上的虚拟手柄 → 下面三个 session_gamepad_* 函数
+//   * iOS `GameController` 框架 → `kgd_gamepad_*`（见 AppDelegate.swift）
+// 两条路最终都落到同一个 `msg.set_gamepad_event(...)`，被控端按同一张表回放。
+// ---------------------------------------------------------------------------
+
+fn gamepad_message(
+    id: u32,
+    index: u32,
+    kind: GamepadKind,
+    value: i32,
+) -> base::message_proto::GamepadEvent {
+    use base::message_proto::{AxisState, ButtonState, GamepadEvent};
+    let mut evt = GamepadEvent::new();
+    evt.id = id;
+    match kind {
+        GamepadKind::Button => {
+            let mut button = ButtonState::new();
+            button.index = index;
+            button.pressed = value != 0;
+            evt.set_button(button);
+        }
+        GamepadKind::Axis => {
+            let mut state = AxisState::new();
+            state.index = index;
+            state.value = value;
+            evt.set_axis(state);
+        }
+    }
+    evt
+}
+
+enum GamepadKind {
+    Button,
+    Axis,
+}
+
+fn send_gamepad_event(session_id: SessionID, evt: base::message_proto::GamepadEvent) {
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        session.send_gamepad_event(evt);
+    }
+}
+
+/// 虚拟手柄按键：`id` 是手柄编号（屏幕手柄固定 0，实体手柄从 1 起），
+/// `index` 取 `crate::gamepad_ids::btn` 里的常量。
+pub fn session_gamepad_button(session_id: SessionID, id: u32, index: u32, pressed: bool) {
+    send_gamepad_event(
+        session_id,
+        gamepad_message(id, index, GamepadKind::Button, pressed as i32),
+    );
+}
+
+/// 虚拟手柄摇杆/扳机：摇杆值域 -32767..=32767，扳机 0..=32767。
+pub fn session_gamepad_axis(session_id: SessionID, id: u32, index: u32, value: i32) {
+    let value = if index == crate::gamepad_ids::axis::LEFT_TRIGGER
+        || index == crate::gamepad_ids::axis::RIGHT_TRIGGER
+    {
+        value.clamp(0, crate::gamepad_ids::axis::TRIGGER_MAX)
+    } else {
+        value.clamp(
+            -crate::gamepad_ids::axis::TRIGGER_MAX,
+            crate::gamepad_ids::axis::TRIGGER_MAX,
+        )
+    };
+    send_gamepad_event(
+        session_id,
+        gamepad_message(id, index, GamepadKind::Axis, value),
+    );
+}
+
+/// 松开该手柄所有按键、摇杆回中、扳机归零。会话结束或关闭手柄时调用，
+/// 否则远端会停在一个「一直按着」的状态。
+pub fn session_gamepad_reset(session_id: SessionID, id: u32) {
+    for index in 0..crate::gamepad_ids::btn::COUNT as u32 {
+        session_gamepad_button(session_id, id, index, false);
+    }
+    for index in 0..crate::gamepad_ids::axis::COUNT as u32 {
+        session_gamepad_axis(session_id, id, index, crate::gamepad_ids::axis::CENTER);
+    }
+}
+
+/// 实体手柄（iOS `GameController`）的 C 入口在 `src/ffi_gamepad_ios.rs`：
+/// 那些函数是给 Swift 直接按符号名调用的，不参与 Flutter 绑定生成。
+
+
 pub fn session_set_size(session_id: SessionID, display: usize, width: usize, height: usize) {
     super::flutter::session_set_size(session_id, display, width, height)
 }
