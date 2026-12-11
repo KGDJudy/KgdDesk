@@ -22,7 +22,7 @@
 
 ## 当前版本
 
-**1.0**（构建号 10）
+**1.0**（构建号 11）
 
 iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端功能集差别大，绑在一起只会让版本号失去意义。要改版本号，改 `flutter/lib/mobile/pages/settings_page.dart` 里的 `kIpadOsVersion`，并在打包时同步 `--build-name`。
 
@@ -106,7 +106,17 @@ Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
 
 帧率、码率、手柄事件都会留痕：`flutter: set custom fps -> N`、`flutter: set custom image quality -> percent N`、`gamepad state #N pad=1 buttons=0x1000 lx=... connected=true`。排查「点了没生效」时先看这三行有没有出现——出现了说明指令已经出了 iPad，问题在被控端；没出现才是界面没发出去。
 
-日志正文里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络——iPad 上是软解，这条尤其有用。`show` 现在在软渲染路径上也会计数（原先只有纹理渲染会计，移动端日志里恒为 0），所以 `recv>0 而 show=0` 就是「解码出来了但没送到界面」，`recv=0 且 show=0` 才是对端没发帧。
+日志正文里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络——这一条直接告诉你解码器吃不吃得下。`show` 现在在软渲染路径上也会计数（原先只有纹理渲染会计，移动端日志里恒为 0），所以 `recv>0 而 show=0` 就是「解码出来了但没送到界面」，`recv=0 且 show=0` 才是对端没发帧。
+
+解码后端在建立会话时就会写明，搜 `decoder ready`：
+
+| 日志 | 含义 |
+| --- | --- |
+| `decoder ready: hevc codec=H265 device=AV_HWDEVICE_TYPE_VIDEOTOOLBOX (硬件解码)` | 走的是 VideoToolbox，解码在媒体引擎上，CPU 基本不参与 |
+| `decoder ready: hevc codec=H265 device=AV_HWDEVICE_TYPE_NONE (软件解码)` | 回退到了 libavcodec 软解；配合 `hardware decoder ... unavailable` 能看到失败原因 |
+| `hwram frame: pixfmt AV_PIX_FMT_NV12 ...` | 硬解帧 transfer 到内存后的格式（软解出的是 `AV_PIX_FMT_YUV420P`） |
+
+> 界面右上角的 `H265` 表示**远端用什么编码**（协商结果），不是本机用什么解码。解码方式只看上面这三行。
 
 画面卡住排查看这四行：
 
@@ -125,14 +135,14 @@ Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
 | --- | --- | --- | --- |
 | 被控端（让别人控制这台设备） | 支持 | **不支持** | iOS 沙盒不允许第三方 App 做全屏采集与系统级输入注入，上游 RustDesk 同样如此 |
 | 手柄直通 | 支持（gilrs） | **支持（GameController）** | 采集端换成 iOS 系统框架，事件编号与协议不变；是否生效取决于被控端的虚拟手柄回放能力（见[游戏模式](#游戏模式)） |
-| 硬件解码 | VideoToolbox | **软解** | vcpkg 的 iOS ffmpeg 端口按 `--disable-videotoolbox` 构建；需要硬解得改 `res/vcpkg/ffmpeg/portfile.cmake` 的 iOS 分支并重编 |
+| 硬件解码 | VideoToolbox | **VideoToolbox（默认开启）** | 上游 vcpkg 的 iOS ffmpeg 端口按 `--disable-videotoolbox` 构建，本项目改 `res/vcpkg/ffmpeg/portfile.cmake` 的 iOS 分支打开了 `h264/hevc_videotoolbox` hwaccel，`libs/scrap` 的 iOS 分支把 VideoToolbox 报给 hwcodec；建不起来时自动回退软解 |
 | 系统声音回环 | ScreenCaptureKit | **不支持** | 被控端专属能力，控制端不需要 |
 | 导出日志选目录 | 系统文件对话框 | **支持**（系统「存储到文件」面板） | 用 `UIDocumentPickerViewController` 导出模式实现，可选本机 / iCloud / 外接盘；取消时文件仍留在 `Documents/exports` |
 | 版本号 | 2.0.4 | **1.0（独立计数）** | 两端功能集不同，不共享版本序列 |
 | 虚拟显示器 | 客户端未提供开关 | **支持**（`⋮` / 游戏模式开关） | 虚拟屏必须由被控端的 IDD 驱动提供，所以仅对 Windows 被控端有意义；iPadOS 侧只负责插屏 + 切换显示，且**连接时不自动创建** |
 | 签名与分发 | 自签名 + DMG | 未签名 IPA + TrollStore | iPadOS 无法侧载未签名应用，需要 TrollStore 提供 CoreTrust 签名 |
 
-**实践建议**：iPad 上软解 H.264 很轻松，H.265 高码率 4K 会吃 CPU、发热偏高。远端编码建议优先设成 H.264；确实要用 H.265 时把分辨率压到 1440p 以内。
+**实践建议**：iPad 上 H.264 / H.265 都走 VideoToolbox 硬件解码（媒体引擎），1080p 120fps、1440p 90fps 都在能力范围内，发热比软解低一个量级。若日志里出现 `decoder ready: ... (软件解码)`，说明 VT 在这台设备上没建起来（已自动回退，画面能看但会吃 CPU）。
 
 ## 从源码构建
 
@@ -178,6 +188,10 @@ cargo build --features flutter,hwcodec \
 注意这里**不要**加 `--locked`：打过 libc 补丁后 `Cargo.lock` 需要重新解析（`libc` 变成路径依赖），首次编译会由 cargo 自动改写。
 
 产物在 `target/aarch64-apple-ios/release/liblibrustdesk.a`（约 210 MB），Xcode 工程已按这个相对路径链接。
+
+> **改过 vcpkg 里的 ffmpeg 端口后必须连带重编 hwcodec。** rustc 会把 `-lstatic=avcodec/avutil/avformat` 的目标文件**捆进** `librustdesk.a`，而这份拷贝存在 hwcodec 的 rlib 里；`cargo clean -p` 对 git 依赖的 hwcodec 无效（会提示 `Removed 0 files`），结果就是新 ffmpeg 已经装好、静态库里却还是旧的 `hwcontext.o`（没有 VideoToolbox 引用，硬解静默退回软解）。删掉 `target/<triple>/release/build/hwcodec*` 与 `target/<triple>/release/deps/*hwcodec*` 再编一次即可，验证方法是 `ar t librustdesk.a | grep videotoolbox` 应出现 `videotoolbox.o` 与 `hwcontext_videotoolbox.o`。
+>
+> Xcode 侧同样需要 `-framework VideoToolbox`（以及 CoreVideo / CoreMedia / CoreFoundation），否则上述目标文件里的 `VTDecompressionSessionCreate` 无处解析；本仓库的 `Runner.xcodeproj` 已经加上。
 
 **第 4 步 · CocoaPods**
 
@@ -239,6 +253,9 @@ iPadOS 端与 `macos-client/` 的差异只有下面这些，其余文件逐字�
 | `src/client/io_loop.rs` | 丢帧后不再「只请求一次关键帧 + 2 秒限频」，改为**还处在丢弃态就每秒补发一次**，并在关键帧到达时倒掉排在它前面的失效旧帧 | 原先那次请求一旦落在被控端重建编码器的时间窗里被丢掉，客户端就一直跳过所有 P 帧干等，画面定格（实测卡过 66 秒）。限频只防重建风暴，不能防「请求丢失」 |
 | `src/client.rs` | 视频线程给「等关键帧」加了 6 秒兜底：等不到就放开丢弃、重新要一次关键帧，让解码器复位重同步 | 硬件编码器 GOP 可以无限大，干等就是永久定格 |
 | `src/flutter.rs` | 软渲染缓冲区（供 Dart 取帧）超过 2 秒没被取走就强行覆盖；软渲染路径也开始累加 `show` 计数 | 一帧缓冲的语义下，Dart 侧一次卡顿/丢事件就会让之后每一帧都被跳过，表现为画面定格 |
+| `res/vcpkg/ffmpeg/portfile.cmake` | iOS 分支去掉 `--disable-hwaccels` / `--disable-videotoolbox`，改为 `--enable-videotoolbox` + `--enable-hwaccel=h264_videotoolbox,hevc_videotoolbox`，并把 `-mios-version-min` 提到 16.0、去掉已无用的 `-fembed-bitcode` | 上游 iOS 端口把 VideoToolbox 整个关掉，导致 iPad 只能软解；编码器仍全部关闭（iPad 只做客户端） |
+| `libs/scrap/src/common/hwcodec.rs` | iOS 分支的 `HwCodecConfig::get()` 不再返回空配置，而是直接上报 `h264` / `hevc` + `AV_HWDEVICE_TYPE_VIDEOTOOLBOX`；`HwRamDecoder::new` 增加软解回退与 `decoder ready` 日志 | 空配置会让 `try_get` 永远拿到 `CodecInfo::soft()`；VT 不可用时若没有回退，这条 display 会直接黑屏 |
+| `libs/scrap/src/common/codec.rs` | `enable_hwcodec_option()` 在 iOS 上由恒 `false` 改为恒 `true` | 这个开关是硬解的总闸，关着的话即使配置里有 VideoToolbox 也会被跳过 |
 | `src/ffi_gamepad_ios.rs` | 新增：给 Swift `@_silgen_name` 调用的 C ABI（`kgd_gamepad_button` / `_axis` / `_reset` / `_active`） | Swift 采集到的手柄事件要能直接进 Rust；单独成文件是为了不被 `flutter_rust_bridge` 当成 Flutter API 生成包装 |
 | `libs/base/protos/message.proto` | `GamepadEvent` 从「`button`/`axis` 增量事件」改为**整份状态快照**（`pad` / `buttons` 位掩码 / 四轴 / 双扳机 / `connected`），字段号与类型逐字对齐 `KgdDesk-Kaihong` 的 `vendor/hbb_common` | 被控端 Windows KgdDesk 只认快照；旧定义字段号相同但类型不同，protobuf 会静默丢弃，表现为「手柄完全没反应」 |
 | `src/gamepad_ids.rs` | 保留按键序号（0..=18）供 Swift / Dart / gilrs 使用，新增 XInput 位常量与 `bit_of` / `index_of` 映射 | 输入层按序号上报，协议层按位掩码发送，两端各自清楚 |
@@ -297,7 +314,7 @@ ipados-client/
 - 实体手柄直通的**采集**在 iPad 侧已经实现，能否真正打到游戏里取决于被控端有没有虚拟手柄回放（Windows 需 ViGEmBus、Linux 用 uinput、macOS 需虚拟 HID 签名）。被控端不具备时屏幕虚拟手柄仍然可用，但同样依赖这套回放。
 - 码率以 RustDesk 的「基准码率 × 比例」表达，不是绝对限速；某分辨率下能到的上限由协议决定（1080p 约 83 Mbps、4K 约 200 Mbps），对话框会给出当前分辨率的上限。
 - 「以虚拟显示器当远端屏」依赖被控端的 IDD 驱动，且只对 Windows 被控端有效（当前 fork 的 `virtual_display_manager` 只在 Windows 上实现）。
-- 视频为软解，高码率 H.265 会明显发热、掉帧。
+- 视频优先走 VideoToolbox 硬解；VT 建不起来时会自动回退到 libavcodec 软解，此时高码率 H.265 会明显发热、掉帧（日志搜 `decoder ready` 可确认实际走了哪条）。
 - 未签名 IPA，必须经 TrollStore 安装；无法在未装 TrollStore 的设备上运行。
 - 版本号从 1.0 独立计数，与 macOS 端不共享序列，比较功能时请以提交记录为准。
 - 未做真机回归（发布时的构建与校验只在包结构、`Info.plist`、图标、框架依赖与符号层面完成）。真机若闪退，优先检查 TrollStore 签名状态与权限描述是否完整。

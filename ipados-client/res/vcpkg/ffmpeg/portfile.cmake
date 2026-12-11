@@ -178,14 +178,22 @@ elseif(VCPKG_TARGET_IS_OSX)
 --enable-hwaccel=h264_videotoolbox,hevc_videotoolbox \
 ")
 elseif(VCPKG_TARGET_IS_IOS)
+    # KgdDesk：iPad 端要能硬解，所以 VideoToolbox 必须打开。
+    # 上游这里原本是 `--disable-hwaccels --disable-videotoolbox`，只留软解：
+    # 结果 iPad 上 HEVC 全靠 libavcodec 软件解码，90fps/高码率时 CPU 直接跑满，
+    # 日志里表现为 `cap=` 只有 90 上下、`hwram frame: pixfmt AV_PIX_FMT_YUV420P`。
+    # 现在打开 `videotoolbox` hwaccel（解码走媒体引擎，帧以 CVPixelBuffer 返回，
+    # 再由 hwcodec 的 `av_hwframe_transfer_data` 转成 NV12），编码器仍然全部关闭——
+    # iPad 只做客户端，不需要编码。
     string(APPEND OPTIONS "\
 --arch=arm64 \
 --disable-autodetect \
---disable-hwaccels \
 --disable-encoders \
---disable-videotoolbox \
---extra-cflags=\"-arch arm64 -mios-version-min=8.0 -fembed-bitcode\" \
---extra-ldflags=\"-arch arm64 -mios-version-min=8.0 -fembed-bitcode\" \
+--enable-videotoolbox \
+--enable-hwaccel=h264_videotoolbox \
+--enable-hwaccel=hevc_videotoolbox \
+--extra-cflags=\"-arch arm64 -mios-version-min=16.0\" \
+--extra-ldflags=\"-arch arm64 -mios-version-min=16.0 -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation\" \
 ")
 elseif(VCPKG_CMAKE_SYSTEM_NAME STREQUAL "Android")
     string(APPEND OPTIONS "\

@@ -22,7 +22,7 @@ The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only add
 
 ## Current Release
 
-**1.0** (build 10)
+**1.0** (build 11)
 
 The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: the two clients have quite different capability sets, so a shared sequence would only make the number meaningless. To bump it, change `kIpadOsVersion` in `flutter/lib/mobile/pages/settings_page.dart` and pass the matching `--build-name`.
 
@@ -106,7 +106,17 @@ Documents/exports/  exported KgdDesk-logs-ios-<timestamp>.txt
 
 Frame rate, bitrate and gamepad events are all traced: `flutter: set custom fps -> N`, `flutter: set custom image quality -> percent N` and `gamepad state #N pad=1 buttons=0x1000 lx=... connected=true`. When something "does not apply", check these three first: if they show up, the command left the iPad and the peer is the problem; if not, the UI never sent it.
 
-The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — on iPad that is software decoding, so this line matters. `show` is now counted on the software-render path too (previously only the texture path incremented it, so it read 0 on mobile forever), which makes the two cases distinguishable: `recv>0 show=0` means decoded but never handed to the UI, while `recv=0 show=0` means the peer is not sending.
+The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — this line tells you whether the decoder can keep up. `show` is now counted on the software-render path too (previously only the texture path incremented it, so it read 0 on mobile forever), which makes the two cases distinguishable: `recv>0 show=0` means decoded but never handed to the UI, while `recv=0 show=0` means the peer is not sending.
+
+The decode backend is logged once per session — search for `decoder ready`:
+
+| Log | Meaning |
+| --- | --- |
+| `decoder ready: hevc codec=H265 device=AV_HWDEVICE_TYPE_VIDEOTOOLBOX (硬件解码)` | VideoToolbox is doing the work on the media engine; the CPU is essentially idle |
+| `decoder ready: hevc codec=H265 device=AV_HWDEVICE_TYPE_NONE (软件解码)` | Fell back to libavcodec; the preceding `hardware decoder ... unavailable` line carries the reason |
+| `hwram frame: pixfmt AV_PIX_FMT_NV12 ...` | Format after a hardware frame is transferred to memory (software decoding yields `AV_PIX_FMT_YUV420P`) |
+
+> The `H265` badge in the UI is the **encoding the peer chose**, not how this device decodes. Only the lines above tell you the decode backend.
 
 When the picture freezes, look for these four lines:
 
@@ -125,14 +135,14 @@ Same source tree, but iPadOS imposes hard platform limits. The items below are *
 | --- | --- | --- | --- |
 | Host / being controlled | Supported | **Not supported** | The iOS sandbox forbids full-screen capture and system-level input injection; upstream RustDesk has the same limitation |
 | Gamepad passthrough | Supported (gilrs) | **Supported (GameController)** | Capture uses the iOS framework, event ids and wire format unchanged; whether it reaches a game depends on the peer's virtual-pad backend (see [Game mode](#game-mode)) |
-| Hardware decoding | VideoToolbox | **Software decode** | The vcpkg iOS ffmpeg port is built with `--disable-videotoolbox`; enabling it requires patching `res/vcpkg/ffmpeg/portfile.cmake` and rebuilding |
+| Hardware decoding | VideoToolbox | **VideoToolbox (on by default)** | Upstream builds the iOS ffmpeg port with `--disable-videotoolbox`; this fork flips `res/vcpkg/ffmpeg/portfile.cmake` to enable the `h264`/`hevc_videotoolbox` hwaccels, and `libs/scrap` reports VideoToolbox to hwcodec on iOS. If the context cannot be created it falls back to software decoding |
 | System audio loopback | ScreenCaptureKit | **Not supported** | A host-side feature; the viewer does not need it |
 | Save destination for log export | System file dialog | **Supported** (system "Save to Files" sheet) | Built with `UIDocumentPickerViewController` export mode; on-device / iCloud / external drive, and cancelling keeps the file in `Documents/exports` |
 | Version number | 2.0.4 | **1.0 (independent)** | Different feature sets; no shared sequence |
 | Virtual display | No client-side switch | **Supported** (`⋮` / Game mode toggle) | The virtual monitor comes from the peer's IDD driver, so it only applies to Windows peers; the iPad side plugs it in and switches to it, and **nothing is created on connect** |
 | Distribution | Self-signed + DMG | Unsigned IPA + TrollStore | iPadOS does not sideload unsigned apps; TrollStore supplies the CoreTrust signature |
 
-**Practical advice** — software-decoded H.264 is light on an iPad; high-bitrate H.265 4K is CPU-heavy and runs hot. Prefer H.264 on the host, or keep H.265 at 1440p or below.
+**Practical advice** — both H.264 and H.265 are decoded by VideoToolbox (the media engine) on iPad, so 1080p120 and 1440p90 are within reach and far cooler than software decoding. If the log shows `decoder ready: ... (软件解码)`, VT could not be created on that device — the fallback keeps the picture working but burns CPU.
 
 ## Build from Source
 
@@ -179,6 +189,10 @@ cargo build --features flutter,hwcodec \
 Do **not** add `--locked` here: after the libc patch, `Cargo.lock` has to be re-resolved (`libc` becomes a path dependency) and cargo rewrites it on first build.
 
 The output lands at `target/aarch64-apple-ios/release/liblibrustdesk.a` (about 210 MB); the Xcode project already links that relative path.
+
+> **After changing the vcpkg ffmpeg port you must rebuild hwcodec as well.** rustc *bundles* the objects behind `-lstatic=avcodec/avutil/avformat` into `librustdesk.a`, and that copy lives inside hwcodec's rlib. `cargo clean -p` does nothing for a git dependency (it prints `Removed 0 files`), so the new ffmpeg can be installed while the archive still carries the old `hwcontext.o` — no VideoToolbox reference, and hardware decoding silently falls back to software. Delete `target/<triple>/release/build/hwcodec*` and `target/<triple>/release/deps/*hwcodec*`, then rebuild; verify with `ar t librustdesk.a | grep videotoolbox`, which should list `videotoolbox.o` and `hwcontext_videotoolbox.o`.
+>
+> Xcode also needs `-framework VideoToolbox` (plus CoreVideo / CoreMedia / CoreFoundation) or `VTDecompressionSessionCreate` from those objects cannot resolve; the `Runner.xcodeproj` in this repo already has it.
 
 **Step 4 · CocoaPods**
 
@@ -240,6 +254,9 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `src/client/io_loop.rs` | A dropped frame no longer means "ask for a key frame once, cooldown 2 s": while still discarding, the request is **retried every second**, and stale frames queued ahead of the key frame are drained | If that single request landed while the peer was rebuilding its encoder it was lost, and the client kept skipping every P frame forever — the picture froze for 66 s in the field log. The cooldown only stops rebuild storms, it cannot survive a lost request |
 | `src/client.rs` | The video thread gives "waiting for a key frame" a 6 s deadline: then it stops discarding and asks again so the decoder resyncs | A hardware encoder may never emit an IDR on its own; waiting forever means a permanently frozen picture |
 | `src/flutter.rs` | The software-render buffer (Dart fetches it) is force-overwritten after 2 s if nobody took it, and the software path now counts `show` frames | With a single-frame buffer, one Dart stall or a lost event makes every later frame get skipped — the picture freezes |
+| `res/vcpkg/ffmpeg/portfile.cmake` | The iOS branch drops `--disable-hwaccels` / `--disable-videotoolbox` in favour of `--enable-videotoolbox` plus `--enable-hwaccel=h264_videotoolbox,hevc_videotoolbox`, raises `-mios-version-min` to 16.0 and removes the now-useless `-fembed-bitcode` | Upstream switches VideoToolbox off for iOS, which forced software decoding; encoders stay disabled because an iPad is only a viewer |
+| `libs/scrap/src/common/hwcodec.rs` | The iOS arm of `HwCodecConfig::get()` no longer returns an empty config: it reports `h264` / `hevc` with `AV_HWDEVICE_TYPE_VIDEOTOOLBOX`, and `HwRamDecoder::new` gained a software fallback plus a `decoder ready` log line | An empty config makes `try_get` return `CodecInfo::soft()` forever; without the fallback an unavailable VT context leaves the display black |
+| `libs/scrap/src/common/codec.rs` | `enable_hwcodec_option()` is now constantly `true` on iOS instead of constantly `false` | That flag is the master switch for hardware decoding — with it off even a configured VideoToolbox entry is skipped |
 | `src/ffi_gamepad_ios.rs` | New: C ABI for Swift (`kgd_gamepad_button` / `_axis` / `_reset` / `_active`) | Swift-injected events must enter Rust directly; kept in its own file so `flutter_rust_bridge` does not treat it as a Flutter API |
 | `src/flutter_ffi.rs` | Added `session_gamepad_button` / `session_gamepad_axis` / `session_gamepad_reset` | The on-screen pad sends through these three |
 | `src/lib.rs` | `mod log_export` relaxed from "not android/ios" to "not android" | So iPadOS can export redacted logs |
@@ -291,7 +308,7 @@ ipados-client/
 - Gamepad *capture* is implemented on iPad, but passthrough only lands in a game when the peer can replay a virtual pad (ViGEmBus on Windows, `uinput` on Linux, a virtually-signed HID device on macOS). Without it the on-screen pad is affected too.
 - Bitrate is expressed as RustDesk's "base bitrate × ratio" rather than an absolute cap; the reachable ceiling depends on the protocol at that resolution (about 83 Mbps at 1080p, 200 Mbps at 4K) and the dialog reports it.
 - "Use virtual display as remote screen" needs the peer's IDD driver and only works against Windows peers.
-- Video is software-decoded; high-bitrate H.265 runs hot and drops frames.
+- Video prefers VideoToolbox decoding; if VT cannot be created it falls back to libavcodec software decoding, where high-bitrate H.265 runs hot and drops frames (search `decoder ready` to see which path is active).
 - The IPA is unsigned and must be installed through TrollStore; it will not run on devices without it.
 - Versioning starts at 1.0 and is independent of macOS — compare features by commit history, not by number.
 - No on-device regression was performed at release time: verification covered package layout, `Info.plist`, icons, framework dependencies and symbols only. If the app crashes on device, check the TrollStore signing state and the usage descriptions first.
