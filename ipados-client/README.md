@@ -168,23 +168,32 @@ pod install
 
 不设置该变量时走默认 CDN，其他机器与 CI 可直接构建。
 
-**第 5 步 · 打包 IPA**
+**第 5 步 · 打包 IPA（必须签名）**
 
 ```bash
-cd .. && cd ..     # 回到 ipados-client/
-flutter build ipa --release --no-codesign \
-  --build-name=1.0 --build-number=1
+./tools/build_ipa.sh                        # 默认 VERSION=1.0 BUILD=1
+VERSION=1.1 BUILD=3 ./tools/build_ipa.sh    # 换版本
 ```
 
-`--build-name` / `--build-number` 决定 `CFBundleShortVersionString` 与 `CFBundleVersion`；不传就会取 `pubspec.yaml` 里那份给 macOS 用的 2.0.4+19。
+脚本做三件事：`flutter build ipa --release --no-codesign` → 逐个 framework 做 ad-hoc 签名 → 打 `Payload/` zip。
 
-产物是 `flutter/build/ios/archive/Runner.xcarchive`。TrollStore 只要求标准 `Payload/` 结构，未签名即可：
+**这一步不能省，也不能只 zip 不签名。** `--no-codesign` 产出的 `.app` 里主二进制与 19 个 plugin framework 全都没有代码签名，而 iOS 15+ 的 dyld 在加载嵌入 framework 前会校验签名，未签名直接 SIGKILL——表现就是「装得上、点开就退回桌面」。TrollStore 的 ldid 只覆盖主二进制，不保证递归签 framework。
+
+手动等价命令：
 
 ```bash
-cd flutter/build/ios/archive/Runner.xcarchive/Products/Applications
-mkdir -p /tmp/ipa/Payload && cp -R Runner.app /tmp/ipa/Payload/KgdDesk.app
-cd /tmp/ipa && zip -qry KgdDesk-1.0-ipados16-trollstore.ipa Payload
+APP=flutter/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+mkdir -p /tmp/ipa/Payload && cp -R "$APP" /tmp/ipa/Payload/KgdDesk.app
+cd /tmp/ipa/Payload
+for fw in KgdDesk.app/Frameworks/*.framework; do codesign -f -s - "$fw"; done
+codesign -f -s - KgdDesk.app
+codesign --verify --deep --strict KgdDesk.app      # 必须全绿
+cd .. && zip -qryX KgdDesk-<版本>-ipados16-trollstore.ipa Payload
 ```
+
+`zip` 的 `-X` 不能去：`codesign` 会顺带写入 `com.apple.provenance` 扩展属性，带进包会让体积膨胀且不必。
+
+`--build-name` / `--build-number` 决定 `CFBundleShortVersionString` 与 `CFBundleVersion`；不传就会取 `pubspec.yaml` 里那份给 macOS 用的 2.0.4+19。Flutter 会把 `1.0` 规整成 `1.0.0`，脚本里用 `PlistBuddy` 写回字面值。
 
 `Info.plist` 中的 `MinimumOSVersion` 由工程里的 `IPHONEOS_DEPLOYMENT_TARGET = 16.0` 决定，不要手工改，改工程设置后重新打包。
 
@@ -205,7 +214,10 @@ iPadOS 端与 `macos-client/` 的差异只有下面这些，其余文件逐字�
 | `flutter/lib/mobile/pages/settings_page.dart` | 版本显示改 1.0（`kIpadOsVersion`）、链接改项目地址、隐私声明下新增日志三项 | 版本独立计数 + 日志工具对齐 macOS 端 |
 | `flutter/ios/Podfile` | `platform :ios, '16.0'`；`IPHONEOS_DEPLOYMENT_TARGET = '16.0'`；可选 `KGD_SPECS_REPO` 镜像 | iPadOS 16 最低版本 + 大陆网络可用 |
 | `flutter/ios/Runner.xcodeproj/project.pbxproj` | 3 处部署目标 15.0 → 16.0；3 处 Bundle ID → `com.kgd.kgddesk` | 标识与最低系统 |
-| `flutter/ios/Runner/Info.plist` | 显示名 → `KgdDesk`；新增本地网络 / 麦克风 / 相册三项权限描述与 `LSSupportsOpeningDocumentsInPlace` | 运行时授权 + 让 Documents 在「文件」App 里可浏览 |
+| `flutter/ios/Runner/Info.plist` | 显示名 → `KgdDesk`；新增本地网络 / 麦克风 / 相册三项权限描述与 `LSSupportsOpeningDocumentsInPlace`；删除 `UIApplicationSceneManifest` | 运行时授权、让 Documents 在「文件」App 里可浏览、回退到经典生命周期 |
+| `flutter/ios/Runner/AppDelegate.swift` | `GeneratedPluginRegistrant.register` 放在 `didFinishLaunchingWithOptions`，删掉 `sceneWillConnect` | Flutter 3.24 的引擎按非 Scene 设计，手写 Scene 适配会让插件收到两次 launch 回调 |
+| `flutter/ios/Runner/SceneDelegate.swift` | 改为自洽实现（自行建窗口），不再回调 `AppDelegate` | Info.plist 没有 Scene 配置时它不会被实例化，仅为工程完整保留 |
+| `tools/build_ipa.sh` | 构建 + 逐 framework ad-hoc 签名 + 打 zip | `--no-codesign` 的产物未签名，装到 iOS 上点开即退 |
 | `flutter/ios/Runner/Runner.entitlements` | 删除 `aps-environment` | TrollStore 自签带推送 entitlement 会安装失败 |
 | `flutter/ios/Runner/bridge_generated.h` | 新增（从 `flutter/macos/Runner/` 复制） | iOS 侧 `bindings.h` 引用它，上游工程缺这个文件 |
 | `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 张图标由 macOS 的 `AppIcon.icns` 重新生成（透明通道拍平为白底） | 与 macOS 端图标一致；iOS 图标不能带 alpha |

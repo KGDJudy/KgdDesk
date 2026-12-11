@@ -169,23 +169,32 @@ pod install
 
 Leave the variable unset to use the default CDN — other machines and CI can build unchanged.
 
-**Step 5 · Package the IPA**
+**Step 5 · Package the IPA (signing is mandatory)**
 
 ```bash
-cd .. && cd ..     # back to ipados-client/
-flutter build ipa --release --no-codesign \
-  --build-name=1.0 --build-number=1
+./tools/build_ipa.sh                        # VERSION=1.0 BUILD=1 by default
+VERSION=1.1 BUILD=3 ./tools/build_ipa.sh    # next release
 ```
 
-`--build-name` / `--build-number` set `CFBundleShortVersionString` and `CFBundleVersion`; without them you get the 2.0.4+19 from `pubspec.yaml`, which belongs to the macOS build.
+The script does three things: `flutter build ipa --release --no-codesign`, then an ad-hoc signature per framework, then the `Payload/` zip.
 
-The result is `flutter/build/ios/archive/Runner.xcarchive`. TrollStore only needs the standard `Payload/` layout, unsigned:
+**Do not skip the signing step, and do not just zip the archive.** The `.app` produced by `--no-codesign` has no code signature on the main binary or on any of the 19 plugin frameworks. iOS 15+ makes dyld validate embedded frameworks against amfid before mapping them, and an unsigned one is killed with SIGKILL — the symptom is "installs fine, quits the moment you tap the icon". TrollStore's ldid only covers the main binary; it does not reliably sign nested frameworks.
+
+Equivalent manual steps:
 
 ```bash
-cd flutter/build/ios/archive/Runner.xcarchive/Products/Applications
-mkdir -p /tmp/ipa/Payload && cp -R Runner.app /tmp/ipa/Payload/KgdDesk.app
-cd /tmp/ipa && zip -qry KgdDesk-1.0-ipados16-trollstore.ipa Payload
+APP=flutter/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+mkdir -p /tmp/ipa/Payload && cp -R "$APP" /tmp/ipa/Payload/KgdDesk.app
+cd /tmp/ipa/Payload
+for fw in KgdDesk.app/Frameworks/*.framework; do codesign -f -s - "$fw"; done
+codesign -f -s - KgdDesk.app
+codesign --verify --deep --strict KgdDesk.app      # must be all green
+cd .. && zip -qryX KgdDesk-<version>-ipados16-trollstore.ipa Payload
 ```
+
+Keep the `-X` on `zip`: `codesign` also drops `com.apple.provenance` extended attributes, which needlessly inflate the package.
+
+`--build-name` / `--build-number` set `CFBundleShortVersionString` and `CFBundleVersion`; without them you get the 2.0.4+19 from `pubspec.yaml`, which belongs to the macOS build. Flutter normalises `1.0` to `1.0.0`, so the script writes the literal value back with `PlistBuddy`.
 
 `MinimumOSVersion` in `Info.plist` comes from `IPHONEOS_DEPLOYMENT_TARGET = 16.0`. Do not edit it by hand — change the build setting and repackage.
 
@@ -206,7 +215,10 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `flutter/lib/mobile/pages/settings_page.dart` | Version shows 1.0 (`kIpadOsVersion`), link points at the project, three log entries added below the privacy statement | Independent versioning plus macOS-parity log tools |
 | `flutter/ios/Podfile` | `platform :ios, '16.0'`; `IPHONEOS_DEPLOYMENT_TARGET = '16.0'`; optional `KGD_SPECS_REPO` mirror | iPadOS 16 floor plus a working mirror in mainland China |
 | `flutter/ios/Runner.xcodeproj/project.pbxproj` | Three deployment targets 15.0 → 16.0; three Bundle IDs → `com.kgd.kgddesk` | Identity and OS floor |
-| `flutter/ios/Runner/Info.plist` | Display name → `KgdDesk`; Local Network / Microphone / Photo usage strings plus `LSSupportsOpeningDocumentsInPlace` | Runtime prompts, and making Documents browsable in Files |
+| `flutter/ios/Runner/Info.plist` | Display name → `KgdDesk`; Local Network / Microphone / Photo usage strings plus `LSSupportsOpeningDocumentsInPlace`; removed `UIApplicationSceneManifest` | Runtime prompts, making Documents browsable in Files, and reverting to the classic lifecycle |
+| `flutter/ios/Runner/AppDelegate.swift` | `GeneratedPluginRegistrant.register` moved into `didFinishLaunchingWithOptions`; `sceneWillConnect` removed | Flutter 3.24's engine is built for the non-scene lifecycle; the hand-written scene shim delivered two launch callbacks to every plugin |
+| `flutter/ios/Runner/SceneDelegate.swift` | Made self-contained (builds its own window); no longer calls back into `AppDelegate` | Without a scene manifest in Info.plist it is never instantiated; kept for project completeness |
+| `tools/build_ipa.sh` | Build, ad-hoc sign every framework, then zip | `--no-codesign` output is unsigned and quits on launch on iOS |
 | `flutter/ios/Runner/Runner.entitlements` | `aps-environment` removed | A TrollStore self-signed build carrying it will not install |
 | `flutter/ios/Runner/bridge_generated.h` | Added (copied from `flutter/macos/Runner/`) | `bindings.h` includes it; upstream lacks the file on iOS |
 | `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 icons regenerated from the macOS `AppIcon.icns` (alpha flattened onto white) | Matches the macOS icon; iOS icons must not carry alpha |
