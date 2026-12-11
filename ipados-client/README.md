@@ -22,7 +22,7 @@
 
 ## 当前版本
 
-**1.0**（构建号 9）
+**1.0**（构建号 10）
 
 iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端功能集差别大，绑在一起只会让版本号失去意义。要改版本号，改 `flutter/lib/mobile/pages/settings_page.dart` 里的 `kIpadOsVersion`，并在打包时同步 `--build-name`。
 
@@ -106,7 +106,16 @@ Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
 
 帧率、码率、手柄事件都会留痕：`flutter: set custom fps -> N`、`flutter: set custom image quality -> percent N`、`gamepad state #N pad=1 buttons=0x1000 lx=... connected=true`。排查「点了没生效」时先看这三行有没有出现——出现了说明指令已经出了 iPad，问题在被控端；没出现才是界面没发出去。
 
-日志正文里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络——iPad 上是软解，这条尤其有用。
+日志正文里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络——iPad 上是软解，这条尤其有用。`show` 现在在软渲染路径上也会计数（原先只有纹理渲染会计，移动端日志里恒为 0），所以 `recv>0 而 show=0` 就是「解码出来了但没送到界面」，`recv=0 且 show=0` 才是对端没发帧。
+
+画面卡住排查看这四行：
+
+| 日志 | 含义 |
+| --- | --- |
+| `video queue backlog (...), drop oldest, wait for key frame` | 队列堆到软上限，丢了最老的帧。丢帧=丢了参考帧，只能等对端的关键帧 |
+| `request key frame for display #N, waited X.Xs` | 正在向被控端要关键帧；`waited` 是已经等了多久。**持续出现说明对端一直没给关键帧**，请求被丢，或者被控端正在重建编码器 |
+| `key frame received, drop N stale frames queued before it` | 关键帧到了，顺手把排在它前面、已经失效的旧帧倒掉（否则解码器会报 `Could not find ref with POC`） |
+| `no key frame for X.Xs, stop discarding and let the decoder resync` | 等够 6 秒还没等到，放弃干等，让解码器自己复位重同步 |
 
 ## 与 macOS 端的差异
 
@@ -227,6 +236,9 @@ iPadOS 端与 `macos-client/` 的差异只有下面这些，其余文件逐字�
 | `tools/prepare_ios_deps.sh` | 从 cargo 缓存取 `libc-0.2.191` 复制到 `vendor/libc/` 并打上面的补丁，幂等 | 不必把 5.7 MB 依赖整份塞进仓库 |
 | `src/client.rs` | `gamepad` 模块按 `#[cfg(not(any(android, ios)))]` 保留原实现，iOS/Android 用 stub，stub 里补上 `push_button` / `push_axis` / `push_reset` 与「当前会话 + 直通开关」状态 | `gilrs` 无 iOS 后端，事件改由系统框架 / Flutter 推上来 |
 | `src/client/io_loop.rs` | iOS 上跳过首帧后的 `virtual-display` 自动补发 | 上游会把「上次开过的虚拟屏」在重连时自动插上，iPad 端只在用户主动开启时才创建 |
+| `src/client/io_loop.rs` | 丢帧后不再「只请求一次关键帧 + 2 秒限频」，改为**还处在丢弃态就每秒补发一次**，并在关键帧到达时倒掉排在它前面的失效旧帧 | 原先那次请求一旦落在被控端重建编码器的时间窗里被丢掉，客户端就一直跳过所有 P 帧干等，画面定格（实测卡过 66 秒）。限频只防重建风暴，不能防「请求丢失」 |
+| `src/client.rs` | 视频线程给「等关键帧」加了 6 秒兜底：等不到就放开丢弃、重新要一次关键帧，让解码器复位重同步 | 硬件编码器 GOP 可以无限大，干等就是永久定格 |
+| `src/flutter.rs` | 软渲染缓冲区（供 Dart 取帧）超过 2 秒没被取走就强行覆盖；软渲染路径也开始累加 `show` 计数 | 一帧缓冲的语义下，Dart 侧一次卡顿/丢事件就会让之后每一帧都被跳过，表现为画面定格 |
 | `src/ffi_gamepad_ios.rs` | 新增：给 Swift `@_silgen_name` 调用的 C ABI（`kgd_gamepad_button` / `_axis` / `_reset` / `_active`） | Swift 采集到的手柄事件要能直接进 Rust；单独成文件是为了不被 `flutter_rust_bridge` 当成 Flutter API 生成包装 |
 | `libs/base/protos/message.proto` | `GamepadEvent` 从「`button`/`axis` 增量事件」改为**整份状态快照**（`pad` / `buttons` 位掩码 / 四轴 / 双扳机 / `connected`），字段号与类型逐字对齐 `KgdDesk-Kaihong` 的 `vendor/hbb_common` | 被控端 Windows KgdDesk 只认快照；旧定义字段号相同但类型不同，protobuf 会静默丢弃，表现为「手柄完全没反应」 |
 | `src/gamepad_ids.rs` | 保留按键序号（0..=18）供 Swift / Dart / gilrs 使用，新增 XInput 位常量与 `bit_of` / `index_of` 映射 | 输入层按序号上报，协议层按位掩码发送，两端各自清楚 |

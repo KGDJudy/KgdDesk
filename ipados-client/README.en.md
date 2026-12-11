@@ -22,7 +22,7 @@ The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only add
 
 ## Current Release
 
-**1.0** (build 9)
+**1.0** (build 10)
 
 The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: the two clients have quite different capability sets, so a shared sequence would only make the number meaningless. To bump it, change `kIpadOsVersion` in `flutter/lib/mobile/pages/settings_page.dart` and pass the matching `--build-name`.
 
@@ -106,7 +106,16 @@ Documents/exports/  exported KgdDesk-logs-ios-<timestamp>.txt
 
 Frame rate, bitrate and gamepad events are all traced: `flutter: set custom fps -> N`, `flutter: set custom image quality -> percent N` and `gamepad state #N pad=1 buttons=0x1000 lx=... connected=true`. When something "does not apply", check these three first: if they show up, the command left the iPad and the peer is the problem; if not, the UI never sent it.
 
-The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — on iPad that is software decoding, so this line matters.
+The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — on iPad that is software decoding, so this line matters. `show` is now counted on the software-render path too (previously only the texture path incremented it, so it read 0 on mobile forever), which makes the two cases distinguishable: `recv>0 show=0` means decoded but never handed to the UI, while `recv=0 show=0` means the peer is not sending.
+
+When the picture freezes, look for these four lines:
+
+| Log | Meaning |
+| --- | --- |
+| `video queue backlog (...), drop oldest, wait for key frame` | The queue hit the soft limit and the oldest frame was dropped. A dropped frame means lost reference frames — only a key frame can recover |
+| `request key frame for display #N, waited X.Xs` | Asking the peer for a key frame; `waited` is how long we have been waiting. **Repeating lines mean the peer never produced one** — the request was lost, or its encoder is being rebuilt |
+| `key frame received, drop N stale frames queued before it` | A key frame arrived; frames queued before it are discarded, otherwise the decoder reports `Could not find ref with POC` |
+| `no key frame for X.Xs, stop discarding and let the decoder resync` | Waited the full 6 s without a key frame, so stop discarding and let the decoder resync itself |
 
 ## Differences from macOS
 
@@ -228,6 +237,9 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `tools/prepare_ios_deps.sh` | Copies `libc-0.2.191` from the cargo cache into `vendor/libc/` and applies the patch (idempotent) | Keeps 5.7 MB of vendored dependency out of the repository |
 | `src/client.rs` | Same gate, but the mobile stub now carries the current session, the passthrough flag and `push_button` / `push_axis` / `push_reset` | `gilrs` has no iOS backend, so events come from the system framework or Flutter instead |
 | `src/client/io_loop.rs` | Skips the post-first-frame `virtual-display` replay on iOS | Upstream re-plugs every previously enabled virtual display on reconnect; the iPad side should only create it on demand |
+| `src/client/io_loop.rs` | A dropped frame no longer means "ask for a key frame once, cooldown 2 s": while still discarding, the request is **retried every second**, and stale frames queued ahead of the key frame are drained | If that single request landed while the peer was rebuilding its encoder it was lost, and the client kept skipping every P frame forever — the picture froze for 66 s in the field log. The cooldown only stops rebuild storms, it cannot survive a lost request |
+| `src/client.rs` | The video thread gives "waiting for a key frame" a 6 s deadline: then it stops discarding and asks again so the decoder resyncs | A hardware encoder may never emit an IDR on its own; waiting forever means a permanently frozen picture |
+| `src/flutter.rs` | The software-render buffer (Dart fetches it) is force-overwritten after 2 s if nobody took it, and the software path now counts `show` frames | With a single-frame buffer, one Dart stall or a lost event makes every later frame get skipped — the picture freezes |
 | `src/ffi_gamepad_ios.rs` | New: C ABI for Swift (`kgd_gamepad_button` / `_axis` / `_reset` / `_active`) | Swift-injected events must enter Rust directly; kept in its own file so `flutter_rust_bridge` does not treat it as a Flutter API |
 | `src/flutter_ffi.rs` | Added `session_gamepad_button` / `session_gamepad_axis` / `session_gamepad_reset` | The on-screen pad sends through these three |
 | `src/lib.rs` | `mod log_export` relaxed from "not android/ios" to "not android" | So iPadOS can export redacted logs |

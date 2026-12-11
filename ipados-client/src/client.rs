@@ -242,6 +242,28 @@ pub fn video_queue_soft_limit(decode_fps: Option<usize>) -> usize {
     };
     (fps / 3).clamp(VIDEO_QUEUE_SOFT_LIMIT, 24)
 }
+/// 丢帧后「等关键帧」期间，重新向被控端要关键帧的间隔。
+///
+/// 关键帧请求代价很大（被控端会把整条编码器推倒重建再预热），所以不能每帧都要；
+/// 但只请求一次也不行——那次请求可能正好落在被控端重建编码器 / 切分辨率的时间窗里
+/// 被丢掉，客户端就会一直跳过所有 P 帧干等。实测日志里出现过整整 66 秒画面定格，
+/// 直到对端自己吐出一个 IDR 才恢复。1 秒一次足够把「请求丢失」的影响压到 1 秒内，
+/// 又不至于形成重建风暴。
+pub const KEYFRAME_RETRY_INTERVAL: Duration = Duration::from_millis(1000);
+/// 「等关键帧」的兜底上限：超过这个时间还没等到，就不再干等，让解码器自己重新同步。
+///
+/// 硬件编码器默认 GOP 可以无限大，理论上等不到头；干等的结果就是画面永久定格。
+/// 到点后放开丢弃（解码器会吃到缺参考帧的 P 帧而报错复位），同时再要一次关键帧，
+/// 复位后的解码器正好接上对端随后发来的 IDR。
+pub const KEYFRAME_WAIT_MAX: Duration = Duration::from_secs(6);
+/// 软渲染缓冲区（供 Dart 取帧）被占用的最长容忍时间。
+///
+/// 软渲染是「一帧缓冲」：视频线程写进去、Dart 取走后才允许写下一帧。如果 Dart 那边
+/// 的异步解码卡住或者 Rgba 事件丢了，缓冲区会一直挂着 valid，之后每一帧都被跳过，
+/// 画面就此定格。超过这个时间就强行覆盖，宁可丢一帧也不要画面僵死。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub const RGBA_BUFFER_STALL_MAX: Duration = Duration::from_secs(2);
+
 /// 1 秒内客户端收到的视频帧数（io_loop 累加，视频线程按周期读取后清零）。
 ///
 /// 用来区分「被控端没发那么多帧」和「发了但客户端处理不过来」。
@@ -4197,6 +4219,8 @@ pub fn start_video_thread<F, T>(
         let mut skip_beginning = 0;
         #[cfg(feature = "hwcodec")]
         let mut last_perf_log = std::time::Instant::now();
+        // 进入「等关键帧」状态的时刻，用于兜底超时。
+        let mut discard_since: Option<std::time::Instant> = None;
         loop {
             if let Ok(data) = video_receiver.recv() {
                 match data {
@@ -4204,17 +4228,36 @@ pub fn start_video_thread<F, T>(
                         let vf = match data {
                             MediaData::VideoFrame(vf) => {
                                 *discard_queue.write().unwrap() = false;
+                                discard_since = None;
                                 *vf
                             }
                             MediaData::VideoQueue => {
-                                if let Some(vf) = video_queue.read().unwrap().pop() {
-                                    if discard_queue.read().unwrap().clone() {
+                                let Some(vf) = video_queue.read().unwrap().pop() else {
+                                    continue;
+                                };
+                                if discard_queue.read().unwrap().clone() {
+                                    let since = *discard_since.get_or_insert_with(|| {
+                                        std::time::Instant::now()
+                                    });
+                                    // 丢帧之后必须等关键帧，否则解出来是花屏 / 发紫。
+                                    // 但不能无限等：硬件编码器的 GOP 可以无限大，
+                                    // 请求又被丢掉的话画面就永久定格了（实测卡过 66 秒）。
+                                    if since.elapsed() < crate::client::KEYFRAME_WAIT_MAX {
                                         continue;
                                     }
-                                    vf
+                                    log::warn!(
+                                        "no key frame for {:.1}s, stop discarding and let the decoder resync",
+                                        since.elapsed().as_secs_f32()
+                                    );
+                                    *discard_queue.write().unwrap() = false;
+                                    discard_since = None;
+                                    // 接下来解到的 P 帧缺参考帧，解码器会报错并复位；
+                                    // 顺手再要一次关键帧，复位后的解码器正好接上它。
+                                    session.refresh_video(vf.display as _);
                                 } else {
-                                    continue;
+                                    discard_since = None;
                                 }
+                                vf
                             }
                             _ => {
                                 // unreachable!();

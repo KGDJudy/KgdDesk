@@ -310,6 +310,8 @@ struct RgbaData {
     // We must check the `rgba_valid` before reading [rgba].
     data: Vec<u8>,
     valid: bool,
+    /// 置为 valid 的时刻，用于判断 Dart 侧是不是长时间没取走。
+    valid_since: Option<std::time::Instant>,
 }
 
 pub type FlutterRgbaRendererPluginOnRgba = unsafe extern "C" fn(
@@ -1309,16 +1311,32 @@ impl FlutterHandler {
         let mut rgba_write_lock = self.display_rgbas.write().unwrap();
         if let Some(rgba_data) = rgba_write_lock.get_mut(&display) {
             if rgba_data.valid {
-                return;
-            } else {
-                rgba_data.valid = true;
+                // Dart 侧还没把上一帧取走。正常情况下这个窗口只持续一帧，取走即复位。
+                // 但如果那边的异步解码卡住、或者 Rgba 事件丢了，valid 会一直挂着，
+                // 之后每一帧都在这里被丢掉——表现就是画面定格，用户点一下才恢复。
+                // 超过容忍时间就强行覆盖：宁可丢一帧，也不要画面僵死。
+                let stalled = rgba_data
+                    .valid_since
+                    .map(|t| t.elapsed())
+                    .unwrap_or_default();
+                if stalled < crate::client::RGBA_BUFFER_STALL_MAX {
+                    return;
+                }
+                log::warn!(
+                    "rgba buffer of display #{} not fetched in {:.1}s, overwrite it",
+                    display,
+                    stalled.as_secs_f32()
+                );
             }
+            rgba_data.valid = true;
+            rgba_data.valid_since = Some(std::time::Instant::now());
             // Return the rgba buffer to the video handler for reusing allocated rgba buffer.
             std::mem::swap::<Vec<u8>>(&mut rgba.raw, &mut rgba_data.data);
         } else {
             let mut rgba_data = RgbaData::default();
             std::mem::swap::<Vec<u8>>(&mut rgba.raw, &mut rgba_data.data);
             rgba_data.valid = true;
+            rgba_data.valid_since = Some(std::time::Instant::now());
             rgba_write_lock.insert(display, rgba_data);
         }
         drop(rgba_write_lock);
@@ -1340,6 +1358,12 @@ impl FlutterHandler {
                 stream.add(EventToUI::Rgba(display));
                 is_sent = true;
             }
+        }
+        if is_sent {
+            // 软渲染路径也要计入「真正送到 UI 的帧数」。以前只有纹理渲染会累加，
+            // 移动端日志里 show 永远是 0，`recv>0 show=0` 分不清是解码卡住还是
+            // UI 卡住——正是这次「画面定格」排查时最缺的那条信息。
+            crate::client::VIDEO_SHOWN_FRAMES.fetch_add(1, Ordering::Relaxed);
         }
         // We need `is_sent` here. Because we use texture render for multi-displays session.
         //

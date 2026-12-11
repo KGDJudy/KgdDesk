@@ -1741,6 +1741,25 @@ impl<T: InvokeUiSession> Remote<T> {
                     crate::client::VIDEO_RECV_FRAMES
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if Self::contains_key_frame(&vf) {
+                        // 关键帧跳过队列直接进解码线程。队列里可能还压着比它更老的
+                        // P 帧（它们引用的参考帧已经被丢掉了），如果照旧喂给解码器，
+                        // 解码器会报 "Could not find ref with POC" 然后整条链复位。
+                        // 直接倒掉，让队列从关键帧之后重新开始。
+                        {
+                            let queue = thread.video_queue.read().unwrap();
+                            let mut stale = 0;
+                            while queue.pop().is_some() {
+                                stale += 1;
+                            }
+                            if stale > 0 {
+                                log::info!(
+                                    "key frame received, drop {} stale frames queued before it",
+                                    stale
+                                );
+                            }
+                        }
+                        thread.key_frame_wait_since = None;
+                        thread.fps_control.last_refresh_instant = None;
                         thread
                             .video_sender
                             .send(MediaData::VideoFrame(Box::new(vf)))
@@ -1762,8 +1781,6 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                         let qlen = video_queue.len();
                         drop(video_queue);
-                        // 丢帧会破坏参考帧，必须请求关键帧；但一定要限频，
-                        // 否则高帧率下会变成每秒几十次的编码器重建风暴。
                         if dropped {
                             crate::client::VIDEO_DROPPED_FRAMES
                                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1772,25 +1789,22 @@ impl<T: InvokeUiSession> Remote<T> {
                             // 打开 discard_queue，让视频线程把非关键帧全部跳过，
                             // 直到关键帧到达再恢复（`MediaData::VideoFrame` 分支会清掉它）。
                             *thread.discard_queue.write().unwrap() = true;
-                            let now = Instant::now();
-                            // 关键帧请求代价很大：被控端收到 refresh 会把整条编码器
-                            // 推倒重建（要等新编码器预热出第一帧）。所以除了丢帧本身，
-                            // 还要留 2 秒的间隔，避免「丢帧→重建→再丢帧」的风暴——
-                            // 之前日志里每秒一次的 backlog 就是这么把帧率压在 20 的。
-                            let idle = thread
-                                .fps_control
-                                .last_refresh_instant
-                                .map(|t| now.duration_since(t).as_secs() >= 2)
-                                .unwrap_or(true);
-                            if idle {
-                                thread.fps_control.last_refresh_instant = Some(now);
-                                log::info!(
-                                    "video queue backlog ({} frames >= soft limit {}), drop oldest, wait for key frame",
-                                    qlen,
-                                    soft_limit
-                                );
-                                self.handler.refresh_video(display as _);
+                            if thread.key_frame_wait_since.is_none() {
+                                thread.key_frame_wait_since = Some(Instant::now());
                             }
+                            log::info!(
+                                "video queue backlog ({} frames >= soft limit {}), drop oldest, wait for key frame",
+                                qlen,
+                                soft_limit
+                            );
+                        }
+                        if let Some(waited) = thread.take_key_frame_request(Instant::now()) {
+                            log::info!(
+                                "request key frame for display #{}, waited {:.1}s",
+                                display,
+                                waited
+                            );
+                            self.handler.refresh_video(display as _);
                         }
                         thread.video_sender.send(MediaData::VideoQueue).ok();
                     }
@@ -2966,6 +2980,7 @@ impl<T: InvokeUiSession> Remote<T> {
             frame_count: frame_count.clone(),
             fps_control: Default::default(),
             discard_queue: discard_queue.clone(),
+            key_frame_wait_since: None,
         };
         let handler = self.handler.ui_handler.clone();
         crate::client::start_video_thread(
@@ -3216,6 +3231,34 @@ struct VideoThread {
     frame_count: Arc<RwLock<usize>>,
     discard_queue: Arc<RwLock<bool>>,
     fps_control: FpsControl,
+    /// 进入「等关键帧」的时刻。等不到关键帧就按 `KEYFRAME_RETRY_INTERVAL`
+    /// 反复向被控端要，而不是只请求一次。
+    key_frame_wait_since: Option<Instant>,
+}
+
+impl VideoThread {
+    /// 决定此刻是否该再向被控端要一次关键帧。
+    ///
+    /// 返回 `Some(已等待秒数)` 表示要发请求，`None` 表示不用。
+    ///
+    /// 丢帧以后画面只能靠关键帧恢复，而关键帧不是「要了就有」——请求可能正好落在
+    /// 被控端重建编码器 / 切分辨率的时间窗里被丢掉。以前只在丢帧那一刻请求一次，
+    /// 一旦丢了就永久卡住（日志里卡过 66 秒）。现在只要还处在丢弃态，就按
+    /// `KEYFRAME_RETRY_INTERVAL` 补发，把「请求丢失」的代价限制在 1 秒内。
+    fn take_key_frame_request(&mut self, now: Instant) -> Option<f32> {
+        if !*self.discard_queue.read().unwrap() {
+            self.key_frame_wait_since = None;
+            return None;
+        }
+        if let Some(last) = self.fps_control.last_refresh_instant {
+            if now.duration_since(last) < crate::client::KEYFRAME_RETRY_INTERVAL {
+                return None;
+            }
+        }
+        self.fps_control.last_refresh_instant = Some(now);
+        let since = *self.key_frame_wait_since.get_or_insert(now);
+        Some(since.elapsed().as_secs_f32())
+    }
 }
 
 impl Drop for VideoThread {
