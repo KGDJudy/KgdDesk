@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:get/get.dart';
@@ -39,6 +39,13 @@ class SettingsPage extends StatefulWidget implements PageShape {
 }
 
 const url = 'https://rustdesk.com/';
+
+/// iPadOS 端的版本号独立计数，不跟随 macOS 端的 2.x。
+const kIpadOsVersion = '1.0';
+
+/// iPadOS 端关于页展示的项目地址（上游默认展示 rustdesk.com）。
+const kProjectUrl = 'https://github.com/KGDJudy/KgdDesk';
+const kProjectUrlLabel = 'github.com/KGDJudy/KgdDesk';
 
 enum KeepScreenOn {
   never,
@@ -109,6 +116,129 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
   var _allowAskForNoteAtEndOfConnection = false;
   var _preventSleepWhileConnected = true;
 
+  // 关于页的日志导出区（与 macOS 端同一套逻辑）
+  var _exporting = false;
+  var _clearingLogs = false;
+  var _loggingEnabled = true;
+
+  /// 「日志开关」：关闭后 Rust 侧把日志级别置为 Off，不再写任何日志到磁盘。
+  Future<void> _toggleLogging(bool enabled) async {
+    final now = bind.mainSetLoggingEnabled(enabled: enabled);
+    if (!mounted) return;
+    setState(() => _loggingEnabled = now);
+    showToast(now
+        ? translate('日志已开启，继续写入本地日志文件')
+        : translate('日志已关闭，不再写入本地日志文件'));
+  }
+
+  /// 清除历史日志：只删应用自己的日志目录（保留正在写的当前日志）和旧的导出件。
+  Future<void> _clearHistoryLogs() async {
+    if (_clearingLogs) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(translate('清除历史日志')),
+        content: Text(translate(
+            '将删除除当前日志以外的历史日志文件（含「导出日志」目录里的旧文件），正在写入的当前日志会保留。此操作不可撤销。')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(translate('Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(translate('OK')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _clearingLogs = true);
+    try {
+      final result = await bind.mainClearHistoryLogs();
+      if (!mounted) return;
+      if (result.startsWith('ERR|')) {
+        showToast('${translate('清除失败')}: ${result.substring(4)}');
+      } else {
+        showToast(result.startsWith('OK|') ? result.substring(3) : result);
+      }
+    } catch (e) {
+      showToast('${translate('清除失败')}: $e');
+    } finally {
+      if (mounted) setState(() => _clearingLogs = false);
+    }
+  }
+
+  /// 一键导出日志：Rust 端汇总 + 脱敏后返回文件路径；iOS 上没有「另存为」，
+  /// 文件落在沙盒 Documents/exports，可直接在「文件」App 里取。
+  Future<void> _exportLogs() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final result = await bind.mainExportLogs();
+      if (!mounted) return;
+      if (result.startsWith('ERR|')) {
+        showToast('${translate('导出失败')}: ${result.substring(4)}');
+        return;
+      }
+      setState(() => _loggingEnabled = bind.mainIsLoggingEnabled());
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(translate('Export Logs')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(translate(
+                  '日志已汇总并完成脱敏（本机 ID、服务器地址、密码等已替换为 ***）')),
+              const SizedBox(height: 6),
+              Text(
+                isIOS
+                    ? translate('可在「文件」App → 我的 iPad → KgdDesk → exports 里取到该文件')
+                    : translate('需要放到指定位置，点「另存为…」自己选路径'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: SelectionArea(
+                  child: Text(result,
+                      style: const TextStyle(fontFamily: 'monospace')),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: result));
+                showToast(translate('已复制路径'));
+              },
+              child: Text(translate('复制路径')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(translate('OK')),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      showToast('${translate('导出失败')}: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   _SettingsState() {
     _enableAbr = option2bool(
         kOptionEnableAbr, bind.mainGetOptionSync(key: kOptionEnableAbr));
@@ -155,6 +285,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         mainGetLocalBoolOptionSync(kOptionKeepAwakeDuringOutgoingSessions);
     _showTerminalExtraKeys =
         mainGetLocalBoolOptionSync(kOptionEnableShowTerminalExtraKeys);
+    // 日志开关的当前状态（iOS 上由 Rust 侧的 LocalConfig 记忆，下次启动自动生效）
+    _loggingEnabled = bind.mainIsLoggingEnabled();
   }
 
   @override
@@ -1061,12 +1193,13 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
           tiles: [
             SettingsTile(
                 onPressed: (context) async {
-                  await launchUrl(Uri.parse(url));
+                  await launchUrl(Uri.parse(isIOS ? kProjectUrl : url));
                 },
-                title: Text('${translate('Version')}: $version'),
+                title: Text(
+                    '${translate('Version')}: ${isIOS ? kIpadOsVersion : version}'),
                 value: Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('rustdesk.com',
+                  child: Text(isIOS ? kProjectUrlLabel : 'rustdesk.com',
                       style: TextStyle(
                         decoration: TextDecoration.underline,
                       )),
@@ -1101,6 +1234,36 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
               onPressed: (context) =>
                   launchUrlString('https://rustdesk.com/privacy.html'),
               leading: Icon(Icons.privacy_tip),
+            ),
+            // 隐私声明下面：日志导出 / 日志开关 / 清除历史日志。
+            // 与 macOS 端「关于」页一致，导出的日志已脱敏。
+            SettingsTile(
+              title: Text(translate('导出日志')),
+              onPressed: _exporting ? null : (_) => _exportLogs(),
+              leading: Icon(Icons.file_download_outlined),
+              trailing: _exporting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(Icons.arrow_forward_ios, size: 16),
+            ),
+            SettingsTile.switchTile(
+              title: Text(translate('日志开关')),
+              leading: Icon(Icons.receipt_long_outlined),
+              initialValue: _loggingEnabled,
+              onToggle: (v) => _toggleLogging(v),
+            ),
+            SettingsTile(
+              title: Text(translate('清除历史日志')),
+              onPressed: _clearingLogs ? null : (_) => _clearHistoryLogs(),
+              leading: Icon(Icons.delete_sweep_outlined),
+              trailing: _clearingLogs
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(Icons.arrow_forward_ios, size: 16),
             )
           ],
         ),
@@ -1209,15 +1372,14 @@ void showAbout(OverlayDialogManager dialogManager) {
     return CustomAlertDialog(
       title: Text(translate('About RustDesk')),
       content: Wrap(direction: Axis.vertical, spacing: 12, children: [
-        Text('Version: $version'),
+        Text('Version: ${isIOS ? kIpadOsVersion : version}'),
         InkWell(
             onTap: () async {
-              const url = 'https://rustdesk.com/';
-              await launchUrl(Uri.parse(url));
+              await launchUrl(Uri.parse(isIOS ? kProjectUrl : url));
             },
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('rustdesk.com',
+              child: Text(isIOS ? kProjectUrlLabel : 'rustdesk.com',
                   style: TextStyle(
                     decoration: TextDecoration.underline,
                   )),

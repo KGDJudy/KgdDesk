@@ -4,7 +4,7 @@
 
 **KgdDesk iPadOS 控制端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-![Version](https://img.shields.io/badge/version-2.0.4-blue)
+![Version](https://img.shields.io/badge/version-1.0-blue)
 ![iPadOS](https://img.shields.io/badge/iPadOS-16.0%2B-black)
 ![Arch](https://img.shields.io/badge/arch-arm64-lightgrey)
 ![Install](https://img.shields.io/badge/install-TrollStore-green)
@@ -18,16 +18,19 @@
 
 源码基线是 KgdDesk 2.0.4（`macos-client/`），iPadOS 侧只做必要的平台适配，业务逻辑与界面不做分叉。
 
-**目录**：[当前版本](#当前版本) · [功能](#功能) · [安装](#安装) · [与-macos-端的差异](#与-macos-端的差异) · [从源码构建](#从源码构建) · [相对上游的改动](#相对上游的改动) · [已知限制](#已知限制) · [问题反馈](#问题反馈) · [致谢](#致谢)
+**目录**：[当前版本](#当前版本) · [功能](#功能) · [安装](#安装) · [日志与诊断](#日志与诊断) · [与-macos-端的差异](#与-macos-端的差异) · [从源码构建](#从源码构建) · [相对上游的改动](#相对上游的改动) · [已知限制](#已知限制) · [问题反馈](#问题反馈) · [致谢](#致谢)
 
 ## 当前版本
 
-**2.0.4**（构建号 19）
+**1.0**（构建号 1）
 
-- **基线**：与 `macos-client/` 的 2.0.4 同一份源码，2.0.4 的全部修复（声音回环、帧率与 IDR 策略、纹理复用、日志开关）一并带过来；iPad 端受平台限制，其中与采集相关的部分不生效，见[与 macOS 端的差异](#与-macos-端的差异)。
+iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端功能集差别大，绑在一起只会让版本号失去意义。要改版本号，改 `flutter/lib/mobile/pages/settings_page.dart` 里的 `kIpadOsVersion`，并在打包时同步 `--build-name`。
+
+- **基线**：与 `macos-client/` 的 2.0.4 同一份源码，2.0.4 的全部修复（声音回环、帧率与 IDR 策略、纹理复用、日志工具）一并带过来；iPad 端受平台限制，其中与采集相关的部分不生效，见[与 macOS 端的差异](#与-macos-端的差异)。
 - **安装包**：`arm64` 单架构、`MinimumOSVersion 16.0`、`UIDeviceFamily [iPhone, iPad]`，未签名，供 TrollStore 自签安装。
-- **标识**：Bundle ID `com.kgd.kgddesk`，显示名 `KgdDesk`，图标为 KgdDesk 全套 24 张 iOS 尺寸。
-- **权限声明**：补齐本地网络、麦克风、相册三项 `UsageDescription`；移除 `aps-environment`（TrollStore 自签带推送 entitlement 会装不上）。
+- **标识**：Bundle ID `com.kgd.kgddesk`，显示名 `KgdDesk`，图标与 macOS 端同一套（盾牌 + 显示器 + 手柄）。
+- **关于页**：版本号显示 1.0，右侧链接改为项目地址 `https://github.com/KGDJudy/KgdDesk`。
+- **日志**：隐私声明下方新增「导出日志 / 日志开关 / 清除历史日志」，导出内容自动脱敏；日志与导出件落在沙盒 `Documents`，可直接在「文件」App 里取走。
 
 > 界面截图待真机验证通过后补充。
 
@@ -39,7 +42,7 @@
 - **声音**：接收远端声音；麦克风上行可用于语音（需授权麦克风）。
 - **键鼠**：蓝牙 / 妙控键盘按 1:1 物理位置或 Map 字符两种模式发送；触屏直接映射为鼠标，支持双指滚动；指针速度、左右键交换、滚轮反转均可调。
 - **文件与剪贴板**：文本剪贴板同步、双向文件传输，接收的文件可存入「文件」App。
-- **诊断**：一键导出脱敏日志；关闭日志开关后不再写盘；可清除历史日志释放空间。
+- **诊断**：关于页一键导出脱敏日志、日志开关、清除历史日志；导出件可在「文件」App 里直接取。
 
 ## 安装
 
@@ -47,7 +50,7 @@
 
 **第 1 步 · 取包**　从 Releases 下载 `KgdDesk-<版本>-ipados16-trollstore.ipa`。
 
-> 2.0.4 的 IPA 尚未发布到 Releases（等待真机验证），需要时按[从源码构建](#从源码构建)自行打包；发布后此处的下载入口即生效。
+> 1.0 的 IPA 尚未发布到 Releases（等待真机验证），需要时按[从源码构建](#从源码构建)自行打包；发布后此处的下载入口即生效。
 
 **第 2 步 · 安装**（三种任选）
 
@@ -67,6 +70,25 @@ TrollStore 会自动完成签名与安装，无需 Apple ID，也不会过期。
 
 **注意**：卸载重装不会清除 TrollStore 的签名缓存；若换用其他 IPA 覆盖安装，请先在 TrollStore 中卸载旧版本，避免残留的 `com.kgd.kgddesk` 数据冲突。
 
+## 日志与诊断
+
+`设置 → 关于` 的隐私声明下面有三项，与 macOS 端一致：
+
+- **导出日志**：把主日志与 `server/`、`cm/` 等子目录日志汇总成一个 txt，并把**本机 ID、服务器地址、`password` / `pwd` / `token` / `secret` 的值替换成 `***`**，可以直接发给开发者。
+- **日志开关**：关闭后 Rust 侧把日志级别置为 `Off`，一行都不写盘；状态记在本地配置里，下次启动自动生效。排查问题前记得打开。
+- **清除历史日志**：删掉除当前正在写的日志以外的历史文件，以及 `exports/` 里的旧导出件，并提示释放了多少空间。
+
+iOS 沙盒里没有可写的系统日志目录，所以日志放在：
+
+```text
+Documents/logs/     日志与轮转文件（按天 + 单文件 16 MB 轮转，保留 90 个）
+Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
+```
+
+`Info.plist` 打开了 `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace`，这两个目录在 **「文件」App → 我的 iPad → KgdDesk** 里可见，导出的日志可以直接长按分享，不必依赖「另存为」（iOS 上没有可用的保存对话框）。
+
+日志正文里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络——iPad 上是软解，这条尤其有用。
+
 ## 与 macOS 端的差异
 
 同一份源码，iPadOS 受系统限制，以下几项**不能**与 macOS 端对齐，不是缺陷也不是待办：
@@ -76,7 +98,9 @@ TrollStore 会自动完成签名与安装，无需 Apple ID，也不会过期。
 | 被控端（让别人控制这台设备） | 支持 | **不支持** | iOS 沙盒不允许第三方 App 做全屏采集与系统级输入注入，上游 RustDesk 同样如此 |
 | 手柄直通 | 支持（gilrs） | **空实现** | `gilrs` 没有 iOS 后端，Rust 层用 stub 兜住调用，UI 不报错但不生效 |
 | 硬件解码 | VideoToolbox | **软解** | vcpkg 的 iOS ffmpeg 端口按 `--disable-videotoolbox` 构建；需要硬解得改 `res/vcpkg/ffmpeg/portfile.cmake` 的 iOS 分支并重编 |
-| 系统声音回环 | ScreenCaptureKit | **不支持** | 同上，被控端专属能力，控制端不需要 |
+| 系统声音回环 | ScreenCaptureKit | **不支持** | 被控端专属能力，控制端不需要 |
+| 「另存为」导出日志 | 系统文件对话框 | 落到 `Documents/exports` | iOS 没有可用的保存对话框，改用「文件」App 取件 |
+| 版本号 | 2.0.4 | **1.0（独立计数）** | 两端功能集不同，不共享版本序列 |
 | 虚拟显示器 | 不支持 | 不支持 | 两端都没有 |
 | 签名与分发 | 自签名 + DMG | 未签名 IPA + TrollStore | iPadOS 无法侧载未签名应用，需要 TrollStore 提供 CoreTrust 签名 |
 
@@ -115,6 +139,10 @@ export VCPKG_ROOT="$PWD/vcpkg"          # vcpkg 需自行 clone 到此并 ./boot
 ```bash
 rustup target add aarch64-apple-ios
 
+# IPHONEOS_DEPLOYMENT_TARGET 必须显式给出：aom / zstd 等预编译产物按 iOS 17.2
+# 构建，链接器默认按 10.0 链接，会缺 ___chkstk_darwin 而链接失败。
+export IPHONEOS_DEPLOYMENT_TARGET=16.0
+
 cargo build --features flutter,hwcodec \
   --release --target aarch64-apple-ios --lib
 ```
@@ -144,18 +172,21 @@ pod install
 
 ```bash
 cd .. && cd ..     # 回到 ipados-client/
-flutter build ipa --release --no-codesign
+flutter build ipa --release --no-codesign \
+  --build-name=1.0 --build-number=1
 ```
+
+`--build-name` / `--build-number` 决定 `CFBundleShortVersionString` 与 `CFBundleVersion`；不传就会取 `pubspec.yaml` 里那份给 macOS 用的 2.0.4+19。
 
 产物是 `flutter/build/ios/archive/Runner.xcarchive`。TrollStore 只要求标准 `Payload/` 结构，未签名即可：
 
 ```bash
 cd flutter/build/ios/archive/Runner.xcarchive/Products/Applications
 mkdir -p /tmp/ipa/Payload && cp -R Runner.app /tmp/ipa/Payload/KgdDesk.app
-cd /tmp/ipa && zip -qry KgdDesk-2.0.4-ipados16-trollstore.ipa Payload
+cd /tmp/ipa && zip -qry KgdDesk-1.0-ipados16-trollstore.ipa Payload
 ```
 
-`Info.plist` 中的 `MinimumOSVersion` 由 `IPHONEOS_DEPLOYMENT_TARGET = 16.0` 决定，不要手工改，改工程设置后重新打包。
+`Info.plist` 中的 `MinimumOSVersion` 由工程里的 `IPHONEOS_DEPLOYMENT_TARGET = 16.0` 决定，不要手工改，改工程设置后重新打包。
 
 ## 相对上游的改动
 
@@ -167,12 +198,17 @@ iPadOS 端与 `macos-client/` 的差异只有下面这些，其余文件逐字�
 | `patches/0001-ios-libc-constants.patch` | 上述 `Cargo.toml` 一段，加上 libc `src/unix/bsd/apple/mod.rs` 的 4 处 cfg 放宽 | 同上；macOS 行为不变 |
 | `tools/prepare_ios_deps.sh` | 从 cargo 缓存取 `libc-0.2.191` 复制到 `vendor/libc/` 并打上面的补丁，幂等 | 不必把 5.7 MB 依赖整份塞进仓库 |
 | `src/client.rs` | `gamepad` 模块按 `#[cfg(not(any(android, ios)))]` 保留原实现，iOS/Android 走空实现 stub | `gilrs` 无 iOS 后端 |
+| `src/lib.rs` | `mod log_export` 的平台条件从「非 android/ios」放宽到「非 android」 | 让 iPadOS 也能导出脱敏日志 |
+| `src/flutter_ffi.rs` | 四个日志 FFI（导出 / 开关 / 查状态 / 清除）同上放宽；`main_get_data_dir_ios` 里补 `init_log` 与「上次的日志开关」 | 文件日志要等 `APP_DIR` 就绪才能定路径，且 iOS 原先没有初始化文件日志 |
+| `src/log_export.rs` | `sw_vers`、`system_profiler` 只在 macOS 上探测，其它平台直接给占位 | iOS 上没有这两个可执行文件 |
+| `libs/hbb_common/src/config.rs` | `Config::log_path()` 增加 iOS 分支 → `Documents/logs`，并 `create_dir_all` | 默认分支会落到容器根目录，既不可预期，也进不了「文件」App |
+| `flutter/lib/mobile/pages/settings_page.dart` | 版本显示改 1.0（`kIpadOsVersion`）、链接改项目地址、隐私声明下新增日志三项 | 版本独立计数 + 日志工具对齐 macOS 端 |
 | `flutter/ios/Podfile` | `platform :ios, '16.0'`；`IPHONEOS_DEPLOYMENT_TARGET = '16.0'`；可选 `KGD_SPECS_REPO` 镜像 | iPadOS 16 最低版本 + 大陆网络可用 |
 | `flutter/ios/Runner.xcodeproj/project.pbxproj` | 3 处部署目标 15.0 → 16.0；3 处 Bundle ID → `com.kgd.kgddesk` | 标识与最低系统 |
-| `flutter/ios/Runner/Info.plist` | 显示名 → `KgdDesk`；新增本地网络 / 麦克风 / 相册三项权限描述 | 上架与运行时授权都需要 |
+| `flutter/ios/Runner/Info.plist` | 显示名 → `KgdDesk`；新增本地网络 / 麦克风 / 相册三项权限描述与 `LSSupportsOpeningDocumentsInPlace` | 运行时授权 + 让 Documents 在「文件」App 里可浏览 |
 | `flutter/ios/Runner/Runner.entitlements` | 删除 `aps-environment` | TrollStore 自签带推送 entitlement 会安装失败 |
 | `flutter/ios/Runner/bridge_generated.h` | 新增（从 `flutter/macos/Runner/` 复制） | iOS 侧 `bindings.h` 引用它，上游工程缺这个文件 |
-| `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 张图标换成 KgdDesk 图标 | 品牌一致性 |
+| `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 张图标由 macOS 的 `AppIcon.icns` 重新生成（透明通道拍平为白底） | 与 macOS 端图标一致；iOS 图标不能带 alpha |
 | `flutter/ios/exportOptions.plist` | Bundle ID → `com.kgd.kgddesk` | 签名 / 导出配置 |
 
 `flutter/ios/Podfile.lock` **不入库**（其中的 Specs 仓库地址与机器相关），首次 `pod install` 自行生成；`Cargo.lock` 保持与 `macos-client/` 一致，打过 libc 补丁后由 cargo 在本地改写，同样不入库。
@@ -187,7 +223,7 @@ git submodule update --init --recursive
 
 ```text
 ipados-client/
-├── src/               协议、编解码、输入编码（iOS 适配见 src/client.rs 的 gamepad stub）
+├── src/               协议、编解码、输入编码、日志导出（iOS 适配见 client.rs 与 log_export.rs）
 ├── libs/scrap/        采集与编码封装（iPad 端只用解码链路）
 ├── flutter/           Flutter 界面（ios Runner、设置页、远程页、工具栏）
 ├── patches/           iOS 构建补丁（libc 的 Darwin 常量 cfg 放宽）
@@ -205,7 +241,8 @@ ipados-client/
 - 手柄直通为空实现，UI 保留但无效。
 - 视频为软解，高码率 H.265 会明显发热、掉帧。
 - 未签名 IPA，必须经 TrollStore 安装；无法在未装 TrollStore 的设备上运行。
-- 未做真机回归（本项目发布时的构建与校验只在包结构、`Info.plist`、框架依赖与符号层面完成）。真机若闪退，优先检查 TrollStore 签名状态与权限描述是否完整。
+- 版本号从 1.0 独立计数，与 macOS 端不共享序列，比较功能时请以提交记录为准。
+- 未做真机回归（发布时的构建与校验只在包结构、`Info.plist`、图标、框架依赖与符号层面完成）。真机若闪退，优先检查 TrollStore 签名状态与权限描述是否完整。
 
 ## 问题反馈
 
@@ -214,7 +251,7 @@ ipados-client/
 - iPad 型号与 iPadOS 版本、TrollStore 版本
 - 对端系统与版本（macOS / Windows / 鸿蒙）
 - 复现步骤，画面类问题附截图
-- `设置 → 关于 → 导出日志` 生成的日志包
+- `设置 → 关于 → 导出日志` 生成的日志包（已脱敏）
 
 ## 致谢
 

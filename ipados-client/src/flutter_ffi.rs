@@ -2244,6 +2244,10 @@ pub fn main_get_data_dir_ios(app_dir: String) -> SyncReturn<String> {
             log::warn!("Failed to create data dir {}", e);
         }
     }
+    // iOS 的文件日志要等 APP_DIR 就绪才能定路径，所以放在这里而不是 initialize()。
+    // 随后把设置页「日志开关」的上次状态应用上去（关掉时连一行都不写）。
+    hbb_common::init_log(false, "flutter_ffi");
+    crate::log_export::apply_stored_logging_option();
     SyncReturn(data_dir.to_string_lossy().to_string())
 }
 
@@ -2485,7 +2489,7 @@ pub fn main_install_service() -> String {
 
 /// 一键导出日志（自动脱敏），返回生成文件的绝对路径；失败返回 `ERR|原因`。
 pub fn main_export_logs() -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         match crate::log_export::export_logs() {
             Ok(path) => path,
@@ -2495,7 +2499,7 @@ pub fn main_export_logs() -> String {
             }
         }
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         "ERR|not supported on this platform".to_owned()
     }
@@ -2503,11 +2507,11 @@ pub fn main_export_logs() -> String {
 
 /// 设置页「日志开关」：打开/关闭日志记录，返回开关之后的状态。
 pub fn main_set_logging_enabled(enabled: bool) -> SyncReturn<bool> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         SyncReturn(crate::log_export::set_logging_enabled(enabled))
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         let _ = enabled;
         SyncReturn(true)
@@ -2516,11 +2520,11 @@ pub fn main_set_logging_enabled(enabled: bool) -> SyncReturn<bool> {
 
 /// 当前日志记录是否打开。
 pub fn main_is_logging_enabled() -> SyncReturn<bool> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         SyncReturn(crate::log_export::is_logging_enabled())
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         SyncReturn(true)
     }
@@ -2528,7 +2532,7 @@ pub fn main_is_logging_enabled() -> SyncReturn<bool> {
 
 /// 清除历史日志（保留正在写入的当前日志），返回 `OK|...` 或 `ERR|原因`。
 pub fn main_clear_history_logs() -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         match crate::log_export::clear_history_logs() {
             Ok(msg) => format!("OK|{}", msg),
@@ -2538,7 +2542,7 @@ pub fn main_clear_history_logs() -> String {
             }
         }
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         "ERR|not supported on this platform".to_owned()
     }

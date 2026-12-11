@@ -226,45 +226,62 @@ fn mask_token(token: &str) -> String {
 }
 
 fn system_summary() -> String {
-    let os = std::process::Command::new("sw_vers")
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).replace('\n', " ").trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH));
-    format!("{} ({})", os, std::env::consts::ARCH)
+    // sw_vers 只在 macOS 上有；iOS 上退回到编译期的 OS/ARCH，别去 spawn 一个不存在的程序。
+    #[cfg(target_os = "macos")]
+    {
+        let os = std::process::Command::new("sw_vers")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).replace('\n', " ").trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH));
+        return format!("{} ({})", os, std::env::consts::ARCH);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
+    }
 }
 
 /// 显卡型号 + 当前分辨率。硬件编码的上限跟这两项强相关（例如 6K 分辨率
 /// 超出多数 HEVC 硬编的 4096x2304 上限），排查「没走 H.265」时必须看。
 fn gpu_summary() -> String {
-    let output = std::process::Command::new("system_profiler")
-        .arg("SPDisplaysDataType")
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-        .unwrap_or_default();
-    let mut chips: Vec<String> = Vec::new();
-    let mut resolutions: Vec<String> = Vec::new();
-    for line in output.lines() {
-        let t = line.trim();
-        if let Some(v) = t.strip_prefix("Chipset Model:") {
-            chips.push(v.trim().to_owned());
-        } else if let Some(v) = t.strip_prefix("Resolution:") {
-            resolutions.push(v.trim().to_owned());
+    // system_profiler 是 macOS 专有工具；iOS 上直接给设备无关的占位，
+    // 真正有用的信息（是否软解）在日志正文里。
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("system_profiler")
+            .arg("SPDisplaysDataType")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default();
+        let mut chips: Vec<String> = Vec::new();
+        let mut resolutions: Vec<String> = Vec::new();
+        for line in output.lines() {
+            let t = line.trim();
+            if let Some(v) = t.strip_prefix("Chipset Model:") {
+                chips.push(v.trim().to_owned());
+            } else if let Some(v) = t.strip_prefix("Resolution:") {
+                resolutions.push(v.trim().to_owned());
+            }
         }
+        let mut parts: Vec<String> = Vec::new();
+        if !chips.is_empty() {
+            parts.push(chips.join(" + "));
+        }
+        if !resolutions.is_empty() {
+            parts.push(resolutions.join(" / "));
+        }
+        return if parts.is_empty() {
+            "-".to_owned()
+        } else {
+            parts.join(", ")
+        };
     }
-    let mut parts: Vec<String> = Vec::new();
-    if !chips.is_empty() {
-        parts.push(chips.join(" + "));
-    }
-    if !resolutions.is_empty() {
-        parts.push(resolutions.join(" / "));
-    }
-    if parts.is_empty() {
-        "-".to_owned()
-    } else {
-        parts.join(", ")
+    #[cfg(not(target_os = "macos"))]
+    {
+        "Apple GPU (soft decode)".to_owned()
     }
 }
 

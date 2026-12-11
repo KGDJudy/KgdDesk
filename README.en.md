@@ -113,13 +113,13 @@ The macOS end is client and host in one: it can connect to other RustDesk-compat
 
 ## iPadOS viewer client highlights
 
-The iPad build is viewer-only: connect an iPad to any RustDesk-compatible ID, or to a host on the local network. It shares the KgdDesk 2.0.4 source; the package is an unsigned IPA, self-signed by TrollStore on iPadOS 16 and later.
+The iPad build is viewer-only: connect an iPad to any RustDesk-compatible ID, or to a host on the local network. It shares the KgdDesk 2.0.4 source; the package is an unsigned IPA, self-signed by TrollStore on iPadOS 16 and later. **Current version 1.0**, counted independently from macOS.
 
 - Connects to RustDesk-compatible remote IDs; supports custom ID / relay / API servers and a server key, direct-first with automatic relay fallback
 - Video prefers H.265 and falls back to H.264 / VP9 / AV1 / VP8; GPU texture rendering with automatic software fallback; smooth and sharp scaling filters
 - Touch maps to the mouse with two-finger scrolling; Bluetooth / Magic Keyboard supports both the 1:1 physical and character-map modes, plus pointer speed, button swap and wheel inversion
 - Receives remote audio; microphone uplink for voice; text clipboard sync and two-way file transfer
-- Diagnostics: log switch, one-click redacted export, clear history
+- Diagnostics: one-click redacted export (local ID, server addresses and passwords masked), log switch and clear history; exports are reachable under Files → On My iPad → KgdDesk
 - Known limits: iOS does not allow third-party apps to act as a host; gamepad passthrough is stubbed; decoding is software-only (the vcpkg iOS ffmpeg port has VideoToolbox disabled), so high-bitrate H.265 runs hot and drops frames
 
 ## Build

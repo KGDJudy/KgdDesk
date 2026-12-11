@@ -34,7 +34,8 @@ pub mod ipc;
 pub mod ui;
 pub(crate) mod update_metadata;
 pub(crate) mod update_hash;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+// Android 有自己的日志通道（logcat），其余平台（含 iOS）走统一的文件日志 + 导出。
+#[cfg(not(target_os = "android"))]
 mod log_export;
 #[cfg(target_os = "macos")]
 mod manual_update;

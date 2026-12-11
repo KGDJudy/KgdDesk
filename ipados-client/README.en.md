@@ -4,7 +4,7 @@
 
 **KgdDesk iPadOS viewer client** · Flutter UI + Rust core · RustDesk-compatible protocol
 
-![Version](https://img.shields.io/badge/version-2.0.4-blue)
+![Version](https://img.shields.io/badge/version-1.0-blue)
 ![iPadOS](https://img.shields.io/badge/iPadOS-16.0%2B-black)
 ![Arch](https://img.shields.io/badge/arch-arm64-lightgrey)
 ![Install](https://img.shields.io/badge/install-TrollStore-green)
@@ -18,16 +18,19 @@
 
 The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only adds the platform adaptations it truly needs — no fork of the UI or business logic.
 
-**Contents:** [Current Release](#current-release) · [Features](#features) · [Installation](#installation) · [Differences from macOS](#differences-from-macos) · [Build from Source](#build-from-source) · [Changes vs. Upstream](#changes-vs-upstream) · [Known Limitations](#known-limitations) · [Feedback](#feedback) · [Credits](#credits)
+**Contents:** [Current Release](#current-release) · [Features](#features) · [Installation](#installation) · [Logs and Diagnostics](#logs-and-diagnostics) · [Differences from macOS](#differences-from-macos) · [Build from Source](#build-from-source) · [Changes vs. Upstream](#changes-vs-upstream) · [Known Limitations](#known-limitations) · [Feedback](#feedback) · [Credits](#credits)
 
 ## Current Release
 
-**2.0.4** (build 19)
+**1.0** (build 1)
 
-- **Baseline** — same source tree as `macos-client/` 2.0.4, so every 2.0.4 fix (audio loopback, frame pacing and IDR policy, texture reuse, log toggles) ships here too. The capture-related ones have no effect on iPad, see [Differences from macOS](#differences-from-macos).
+The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: the two clients have quite different capability sets, so a shared sequence would only make the number meaningless. To bump it, change `kIpadOsVersion` in `flutter/lib/mobile/pages/settings_page.dart` and pass the matching `--build-name`.
+
+- **Baseline** — same source tree as `macos-client/` 2.0.4, so every 2.0.4 fix (audio loopback, frame pacing and IDR policy, texture reuse, log tools) ships here too. The capture-related ones have no effect on iPad, see [Differences from macOS](#differences-from-macos).
 - **Package** — `arm64` only, `MinimumOSVersion 16.0`, `UIDeviceFamily [iPhone, iPad]`, unsigned, self-signed by TrollStore.
-- **Identity** — Bundle ID `com.kgd.kgddesk`, display name `KgdDesk`, full set of 24 KgdDesk iOS icon sizes.
-- **Permissions** — Local Network, Microphone and Photo Library `UsageDescription` added; `aps-environment` entitlement removed, since a TrollStore self-signed build carrying it fails to install.
+- **Identity** — Bundle ID `com.kgd.kgddesk`, display name `KgdDesk`, and the same icon set as the macOS build (shield + monitor + gamepad).
+- **About page** — version shows 1.0, and the link on the right points at `https://github.com/KGDJudy/KgdDesk`.
+- **Logs** — Export Logs / log switch / clear history sit right below the privacy statement, with redaction on export; logs and exports live in the sandbox `Documents` folder and can be picked up from the Files app.
 
 > Screenshots will be added after on-device verification.
 
@@ -39,7 +42,7 @@ The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only add
 - **Audio** — remote audio output; microphone uplink for voice chat (permission required).
 - **Input** — Bluetooth / Magic Keyboard in either 1:1 physical or character-map mode; touch mapped to the mouse, two-finger scrolling; pointer speed, button swap and wheel inversion.
 - **Files and clipboard** — text clipboard sync and two-way file transfer; received files can be saved to the Files app.
-- **Diagnostics** — one-click redacted log export; the log switch stops disk writes; historical logs can be cleared.
+- **Diagnostics** — one-click redacted log export, a log switch and clear-history on the About page; the export is reachable straight from the Files app.
 
 ## Installation
 
@@ -47,7 +50,7 @@ Requires iPadOS **16.0** or later and a device with **TrollStore** installed (Co
 
 **Step 1 · Download** — grab `KgdDesk-<version>-ipados16-trollstore.ipa` from Releases.
 
-> The 2.0.4 IPA is not published to Releases yet (pending on-device verification). Build it yourself via [Build from Source](#build-from-source); the download entry here goes live once it is published.
+> The 1.0 IPA is not published to Releases yet (pending on-device verification). Build it yourself via [Build from Source](#build-from-source); the download entry here goes live once it is published.
 
 **Step 2 · Install** — any of the following:
 
@@ -67,6 +70,25 @@ TrollStore handles signing and installation; no Apple ID is involved and the app
 
 **Note** — reinstalling over an existing copy should go through TrollStore's uninstall first; leftover `com.kgd.kgddesk` data can conflict.
 
+## Logs and Diagnostics
+
+`Settings → About` carries three entries below the privacy statement, mirroring macOS:
+
+- **Export Logs** — merges the main log with the `server/` and `cm/` sub-logs into a single txt and replaces the **local ID, server addresses and `password` / `pwd` / `token` / `secret` values with `***`**, ready to hand to a developer.
+- **Log switch** — turning it off sets the Rust log level to `Off`, so not a single line is written; the state is remembered in the local config and applied on the next launch. Turn it back on before troubleshooting.
+- **Clear history** — deletes every log except the one currently being written, plus the old files in `exports/`, and reports how much space was freed.
+
+There is no writable system log directory inside the iOS sandbox, so logs live here:
+
+```text
+Documents/logs/     logs and rotations (daily + 16 MB per file, 90 files kept)
+Documents/exports/  exported KgdDesk-logs-ios-<timestamp>.txt
+```
+
+`Info.plist` enables `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so both folders show up under **Files → On My iPad → KgdDesk** and an export can be shared with a long press — no "save as" needed (iOS has no usable save dialog).
+
+The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — on iPad that is software decoding, so this line matters.
+
 ## Differences from macOS
 
 Same source tree, but iPadOS imposes hard platform limits. The items below are **not** implemented, not planned, and not bugs:
@@ -77,6 +99,8 @@ Same source tree, but iPadOS imposes hard platform limits. The items below are *
 | Gamepad passthrough | Supported (gilrs) | **Stubbed** | `gilrs` has no iOS backend; the Rust layer stubs the calls so the UI stays functional but inert |
 | Hardware decoding | VideoToolbox | **Software decode** | The vcpkg iOS ffmpeg port is built with `--disable-videotoolbox`; enabling it requires patching `res/vcpkg/ffmpeg/portfile.cmake` and rebuilding |
 | System audio loopback | ScreenCaptureKit | **Not supported** | A host-side feature; the viewer does not need it |
+| "Save as" for log export | System file dialog | Lands in `Documents/exports` | iOS offers no usable save dialog, so the Files app is the way out |
+| Version number | 2.0.4 | **1.0 (independent)** | Different feature sets; no shared sequence |
 | Virtual display | Not supported | Not supported | Absent on both |
 | Distribution | Self-signed + DMG | Unsigned IPA + TrollStore | iPadOS does not sideload unsigned apps; TrollStore supplies the CoreTrust signature |
 
@@ -115,6 +139,11 @@ export VCPKG_ROOT="$PWD/vcpkg"          # clone vcpkg here and run ./bootstrap-v
 ```bash
 rustup target add aarch64-apple-ios
 
+# IPHONEOS_DEPLOYMENT_TARGET must be set explicitly: prebuilt objects such as
+# aom and zstd are compiled for iOS 17.2 while the linker defaults to 10.0,
+# which then fails with undefined ___chkstk_darwin.
+export IPHONEOS_DEPLOYMENT_TARGET=16.0
+
 cargo build --features flutter,hwcodec \
   --release --target aarch64-apple-ios --lib
 ```
@@ -144,15 +173,18 @@ Leave the variable unset to use the default CDN — other machines and CI can bu
 
 ```bash
 cd .. && cd ..     # back to ipados-client/
-flutter build ipa --release --no-codesign
+flutter build ipa --release --no-codesign \
+  --build-name=1.0 --build-number=1
 ```
+
+`--build-name` / `--build-number` set `CFBundleShortVersionString` and `CFBundleVersion`; without them you get the 2.0.4+19 from `pubspec.yaml`, which belongs to the macOS build.
 
 The result is `flutter/build/ios/archive/Runner.xcarchive`. TrollStore only needs the standard `Payload/` layout, unsigned:
 
 ```bash
 cd flutter/build/ios/archive/Runner.xcarchive/Products/Applications
 mkdir -p /tmp/ipa/Payload && cp -R Runner.app /tmp/ipa/Payload/KgdDesk.app
-cd /tmp/ipa && zip -qry KgdDesk-2.0.4-ipados16-trollstore.ipa Payload
+cd /tmp/ipa && zip -qry KgdDesk-1.0-ipados16-trollstore.ipa Payload
 ```
 
 `MinimumOSVersion` in `Info.plist` comes from `IPHONEOS_DEPLOYMENT_TARGET = 16.0`. Do not edit it by hand — change the build setting and repackage.
@@ -167,12 +199,17 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `patches/0001-ios-libc-constants.patch` | The `Cargo.toml` hunk above plus four cfg widenings in libc `src/unix/bsd/apple/mod.rs` | Same as above; macOS behaviour is unchanged |
 | `tools/prepare_ios_deps.sh` | Copies `libc-0.2.191` from the cargo cache into `vendor/libc/` and applies the patch (idempotent) | Keeps 5.7 MB of vendored dependency out of the repository |
 | `src/client.rs` | `gamepad` module gated by `#[cfg(not(any(android, ios)))]`; iOS/Android get stub functions | `gilrs` has no iOS backend |
+| `src/lib.rs` | `mod log_export` relaxed from "not android/ios" to "not android" | So iPadOS can export redacted logs |
+| `src/flutter_ffi.rs` | The four log FFIs (export / switch / query / clear) relaxed the same way; `main_get_data_dir_ios` now calls `init_log` and re-applies the stored switch | File logging needs `APP_DIR` resolved first, and iOS had no file logger at all |
+| `src/log_export.rs` | `sw_vers` and `system_profiler` are only probed on macOS; other targets get placeholders | Neither binary exists on iOS |
+| `libs/hbb_common/src/config.rs` | `Config::log_path()` gains an iOS branch → `Documents/logs`, with `create_dir_all` | The default branch resolved to the container root — unpredictable and invisible to the Files app |
+| `flutter/lib/mobile/pages/settings_page.dart` | Version shows 1.0 (`kIpadOsVersion`), link points at the project, three log entries added below the privacy statement | Independent versioning plus macOS-parity log tools |
 | `flutter/ios/Podfile` | `platform :ios, '16.0'`; `IPHONEOS_DEPLOYMENT_TARGET = '16.0'`; optional `KGD_SPECS_REPO` mirror | iPadOS 16 floor plus a working mirror in mainland China |
 | `flutter/ios/Runner.xcodeproj/project.pbxproj` | Three deployment targets 15.0 → 16.0; three Bundle IDs → `com.kgd.kgddesk` | Identity and OS floor |
-| `flutter/ios/Runner/Info.plist` | Display name → `KgdDesk`; Local Network / Microphone / Photo usage strings added | Required for runtime prompts |
+| `flutter/ios/Runner/Info.plist` | Display name → `KgdDesk`; Local Network / Microphone / Photo usage strings plus `LSSupportsOpeningDocumentsInPlace` | Runtime prompts, and making Documents browsable in Files |
 | `flutter/ios/Runner/Runner.entitlements` | `aps-environment` removed | A TrollStore self-signed build carrying it will not install |
 | `flutter/ios/Runner/bridge_generated.h` | Added (copied from `flutter/macos/Runner/`) | `bindings.h` includes it; upstream lacks the file on iOS |
-| `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 icons replaced with the KgdDesk set | Brand consistency |
+| `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 icons regenerated from the macOS `AppIcon.icns` (alpha flattened onto white) | Matches the macOS icon; iOS icons must not carry alpha |
 | `flutter/ios/exportOptions.plist` | Bundle ID → `com.kgd.kgddesk` | Signing / export configuration |
 
 `flutter/ios/Podfile.lock` is **not** tracked (its Specs repository path is machine-specific); the first `pod install` regenerates it. `Cargo.lock` stays identical to `macos-client/`; the libc patch rewrites it locally, so it is not tracked either.
@@ -187,12 +224,11 @@ git submodule update --init --recursive
 
 ```text
 ipados-client/
-├── src/               Protocol, codecs, input encoding (iOS adaptation: gamepad stub in src/client.rs)
+├── src/               Protocol, codecs, input encoding, log export (iOS work: client.rs, log_export.rs)
 ├── libs/scrap/        Capture and codec wrappers (iPad uses the decode path only)
 ├── flutter/           Flutter UI (ios Runner, settings, remote page, toolbar)
 ├── patches/           iOS build patches (libc Darwin constant cfgs)
 ├── tools/             prepare_ios_deps.sh: materialises vendor/libc and applies the patch
-├── vendor/libc/       (generated, not tracked) Vendored libc with apple-target POSIX socket constants enabled
 ├── res/               Icons, resources, packaging scripts
 ├── Cargo.toml         Rust core and feature flags (flutter / hwcodec)
 └── README.upstream.md Original upstream RustDesk README
@@ -206,7 +242,8 @@ ipados-client/
 - Gamepad passthrough is stubbed — the UI remains but has no effect.
 - Video is software-decoded; high-bitrate H.265 runs hot and drops frames.
 - The IPA is unsigned and must be installed through TrollStore; it will not run on devices without it.
-- No on-device regression was performed at release time: verification covered package layout, `Info.plist`, framework dependencies and symbols only. If the app crashes on device, check the TrollStore signing state and the usage descriptions first.
+- Versioning starts at 1.0 and is independent of macOS — compare features by commit history, not by number.
+- No on-device regression was performed at release time: verification covered package layout, `Info.plist`, icons, framework dependencies and symbols only. If the app crashes on device, check the TrollStore signing state and the usage descriptions first.
 
 ## Feedback
 
@@ -215,7 +252,7 @@ When opening an issue, please include:
 - iPad model, iPadOS version and TrollStore version
 - Host OS and version (macOS / Windows / HarmonyOS)
 - Reproduction steps, plus screenshots for visual issues
-- The log bundle from `Settings → About → Export logs`
+- The log bundle from `Settings → About → Export logs` (already redacted)
 
 ## Credits
 
