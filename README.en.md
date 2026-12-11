@@ -2,7 +2,7 @@
 
 English | [简体中文](README.md)
 
-KgdDesk is a self-hosted remote desktop suite covering a HarmonyOS phone/tablet client, a Windows client/host, and a macOS client/host. It is built for game streaming, everyday remote control, and on-site troubleshooting.
+KgdDesk is a self-hosted remote desktop suite covering a HarmonyOS phone/tablet client, a Windows client/host, a macOS client/host, and an iPadOS viewer client. It is built for game streaming, everyday remote control, and on-site troubleshooting.
 
 ## Screenshots
 
@@ -110,6 +110,17 @@ The macOS end is client and host in one: it can connect to other RustDesk-compat
 - Diagnostics: log switch, one-tap masked log export, and history log cleanup on the About page
 - Known limits: Intel `x86_64` single-arch build (Apple silicon runs via Rosetta), not notarized by Apple, no virtual display on the host side yet
 
+
+## iPadOS viewer client highlights
+
+The iPad build is viewer-only: connect an iPad to any RustDesk-compatible ID, or to a host on the local network. It shares the KgdDesk 2.0.4 source; the package is an unsigned IPA, self-signed by TrollStore on iPadOS 16 and later.
+
+- Connects to RustDesk-compatible remote IDs; supports custom ID / relay / API servers and a server key, direct-first with automatic relay fallback
+- Video prefers H.265 and falls back to H.264 / VP9 / AV1 / VP8; GPU texture rendering with automatic software fallback; smooth and sharp scaling filters
+- Touch maps to the mouse with two-finger scrolling; Bluetooth / Magic Keyboard supports both the 1:1 physical and character-map modes, plus pointer speed, button swap and wheel inversion
+- Receives remote audio; microphone uplink for voice; text clipboard sync and two-way file transfer
+- Diagnostics: log switch, one-click redacted export, clear history
+- Known limits: iOS does not allow third-party apps to act as a host; gamepad passthrough is stubbed; decoding is software-only (the vcpkg iOS ffmpeg port has VideoToolbox disabled), so high-bitrate H.265 runs hot and drops frames
 
 ## Build
 

@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 简体中文
 
-KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端、macOS 客户端与鸿蒙 PC 被控端，面向游戏串流、日常远控和现场排障场景。
+KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端、macOS 客户端、iPadOS 控制端与鸿蒙 PC 被控端，面向游戏串流、日常远控和现场排障场景。
 
 KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, a Windows host, a macOS client, and a HarmonyOS PC host.
 
@@ -112,6 +112,17 @@ macOS 端客户端与被控端合一：既能连别人的 RustDesk 兼容 ID，�
 - 文本剪贴板同步、双向文件传输
 - 诊断：关于页日志开关、一键导出脱敏日志、清除历史日志
 - 已知限制：发布包为 Intel `x86_64` 单架构（Apple 芯片走 Rosetta），未做 Apple 公证，被控端暂不支持虚拟显示器
+
+## iPadOS 控制端能力概览
+
+iPad 端只做控制端：用 iPad 连接别人的 RustDesk 兼容 ID，或在局域网内直连。界面与协议沿用 KgdDesk 2.0.4 同源代码，安装包为未签名 IPA，经 TrollStore 自签装到 iPadOS 16 及以上的设备。
+
+- 连接兼容 RustDesk 的远程 ID、中继与 API 服务器，可填自建服务器与 Server Key；直连优先，失败自动走中继
+- 画面 H.265 优先，按对端能力回退 H.264 / VP9 / AV1 / VP8；GPU 纹理渲染，失败自动退回软件渲染；平滑 / 清晰两种缩放滤波
+- 触屏直接映射为鼠标并支持双指滚动，蓝牙 / 妙控键盘支持 `1:1 传输` 与 `Map` 字符两种模式，指针速度、左右键交换、滚轮反转均可调
+- 接收远端声音，麦克风上行可用于语音；文本剪贴板同步与双向文件传输
+- 诊断：日志开关、一键导出脱敏日志、清除历史日志
+- 已知限制：iOS 不允许第三方 App 做被控端；手柄直通为空实现；解码为软解（vcpkg 的 iOS ffmpeg 端口未开 VideoToolbox），高码率 H.265 会发热掉帧
 
 ## 构建
 
