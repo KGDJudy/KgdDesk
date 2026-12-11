@@ -47,6 +47,10 @@ const kIpadOsVersion = '1.0';
 const kProjectUrl = 'https://github.com/KGDJudy/KgdDesk';
 const kProjectUrlLabel = 'github.com/KGDJudy/KgdDesk';
 
+/// 原生「存储到文件」面板：导出日志时让用户自己挑保存位置（iOS 侧实现见
+/// `Runner/AppDelegate.swift` 的 `KgdFileBridge`）。
+const MethodChannel _kKgdFilesChannel = MethodChannel('kgd/files');
+
 enum KeepScreenOn {
   never,
   duringControlled,
@@ -169,8 +173,11 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     }
   }
 
-  /// 一键导出日志：Rust 端汇总 + 脱敏后返回文件路径；iOS 上没有「另存为」，
-  /// 文件落在沙盒 Documents/exports，可直接在「文件」App 里取。
+  /// 一键导出日志：Rust 端汇总 + 脱敏后返回文件路径。
+  ///
+  /// iOS 上再拉起系统的「存储到文件」面板，由用户自己选保存位置（本机、iCloud、
+  /// 外接盘都行）；用户取消时文件仍留在沙盒 Documents/exports，路径照旧显示出来，
+  /// 方便在「文件」App 里手动取。
   Future<void> _exportLogs() async {
     if (_exporting) return;
     setState(() => _exporting = true);
@@ -182,6 +189,23 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         return;
       }
       setState(() => _loggingEnabled = bind.mainIsLoggingEnabled());
+
+      // true = 已存到用户选的位置；false = 用户取消；null = 通道不可用。
+      bool? picked;
+      if (isIOS) {
+        try {
+          picked = await _kKgdFilesChannel
+              .invokeMethod<bool>('exportFile', {'path': result});
+        } catch (e) {
+          picked = null;
+        }
+        if (!mounted) return;
+        if (picked == true) {
+          showToast(translate('日志已导出到你选择的位置'));
+          return;
+        }
+      }
+
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -194,9 +218,11 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                   '日志已汇总并完成脱敏（本机 ID、服务器地址、密码等已替换为 ***）')),
               const SizedBox(height: 6),
               Text(
-                isIOS
-                    ? translate('可在「文件」App → 我的 iPad → KgdDesk → exports 里取到该文件')
-                    : translate('需要放到指定位置，点「另存为…」自己选路径'),
+                !isIOS
+                    ? translate('需要放到指定位置，点「另存为…」自己选路径')
+                    : picked == false
+                        ? translate('已取消选择保存位置，文件仍保留在下面的路径里')
+                        : translate('可在「文件」App → 我的 iPad → KgdDesk → exports 里取到该文件'),
                 style: TextStyle(
                   fontSize: 12,
                   color: Theme.of(ctx).colorScheme.onSurfaceVariant,

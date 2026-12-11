@@ -1482,6 +1482,15 @@ impl<T: InvokeUiSession> Remote<T> {
         if self.handler.is_view_camera() {
             return;
         }
+        // KgdDesk iPadOS：连上 Windows 时不自动插虚拟显示器。
+        //
+        // 上游会把本地配置里的 `virtual-display` 在首帧后补发一遍，于是「上次开过
+        // 虚拟屏」会变成「这次一连接就多出一块副屏」。iPad 屏本来就不大，副屏应该
+        // 只在用户主动去「⋮ → 以虚拟显示器当远端屏」时才创建，所以这里直接返回。
+        // 用 `cfg!` 而不是 `#[cfg]`，其它平台照旧，也不会出现 unreachable 警告。
+        if cfg!(target_os = "ios") {
+            return;
+        }
         if !self.peer_info.is_support_virtual_display() {
             return;
         }

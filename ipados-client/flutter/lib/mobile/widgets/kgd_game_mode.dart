@@ -243,8 +243,12 @@ Future<int> kgdCurrentFps(SessionID sessionId) async {
 Future<void> kgdShowFpsDialog(FFI ffi, String id) async {
   final sessionId = ffi.sessionId;
   final current = await kgdCurrentFps(sessionId);
+  // 注意：这个变量必须放在 show 的 builder **外面**。
+  // OverlayDialogManager 用 StatefulBuilder 包 builder，每次 setState 都会重跑
+  // builder；写在里面的 `var value = current` 会把刚选中的值重置回打开时的旧值，
+  // 表现出来就是「点了没反应 / 选项跳回去」。
+  var value = current;
   ffi.dialogManager.show((setState, close, context) {
-    var value = current;
     Future<void> apply(int fps) async {
       value = fps;
       await kgdApplyFps(sessionId, fps);
@@ -270,41 +274,43 @@ Future<void> kgdShowFpsDialog(FFI ffi, String id) async {
 
     return CustomAlertDialog(
       title: const Text('帧率'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          getRadio<String>(
-            const Text('自动（跟随网络）'),
-            'auto',
-            value <= 0 ? 'auto' : (isCustomMode ? 'custom' : '$value'),
-            (v) async {
-              if (v != 'auto') return;
-              setState(() => value = 0);
-              await apply(0);
-            },
-          ),
-          ...kKgdFpsPresets.map((f) => row(_fpsModeLabel(f), f)),
-          getRadio<String>(
-            const Text('自定义'),
-            'custom',
-            isCustomMode ? 'custom' : '',
-            (v) {
-              if (v != 'custom') return;
-              close();
-              _kgdShowCustomFpsDialog(ffi, sessionId, value < 5 ? 60 : value);
-            },
-          ),
-          const Divider(),
-          Text(
-            '当前：${value <= 0 ? '自动（由网络延迟自适应）' : '$value FPS'}',
-            style: const TextStyle(fontSize: 12),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            '帧率越高越跟手，但吃带宽和设备解码能力；公共中继服务器会被限制在 30 FPS。',
-            style: TextStyle(fontSize: 11),
-          ),
-        ],
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            getRadio<String>(
+              const Text('自动（跟随网络）'),
+              'auto',
+              value <= 0 ? 'auto' : (isCustomMode ? 'custom' : '$value'),
+              (v) async {
+                if (v != 'auto') return;
+                setState(() => value = 0);
+                await apply(0);
+              },
+            ),
+            ...kKgdFpsPresets.map((f) => row(_fpsModeLabel(f), f)),
+            getRadio<String>(
+              const Text('自定义'),
+              'custom',
+              isCustomMode ? 'custom' : '',
+              (v) {
+                if (v != 'custom') return;
+                close();
+                _kgdShowCustomFpsDialog(ffi, sessionId, value < 5 ? 60 : value);
+              },
+            ),
+            const Divider(),
+            Text(
+              '当前：${value <= 0 ? '自动（由网络延迟自适应）' : '$value FPS'}',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              '帧率越高越跟手，但吃带宽和设备解码能力；公共中继服务器会被限制在 30 FPS。',
+              style: TextStyle(fontSize: 11),
+            ),
+          ],
+        ),
       ),
       actions: [
         dialogButton('关闭', onPressed: close, isOutline: true),
@@ -429,10 +435,11 @@ Future<void> kgdShowBitrateDialog(FFI ffi, String id) async {
     customMbps = kgdPercentToMbps(currentPercent, width, height);
   }
 
+  // 同帧率面板：状态放在 builder 外面，否则每次 setState 都会把用户刚点的
+  // 「自定义码率」重置回「自动」，滑杆随之变灰，看起来就是点不动。
+  var isCustom = savedMode.startsWith('custom');
+  var mbps = customMbps.clamp(5.0, 200.0).toDouble();
   ffi.dialogManager.show((setState, close, context) {
-    var isCustom = savedMode.startsWith('custom');
-    var mbps = customMbps.clamp(5.0, 200.0);
-
     Future<void> applyAuto() async {
       // 自动 = 回到画质预设（Balanced 67% 基准），再按当前帧率补一次，
       // 因为 `save_image_quality` 非 custom 时会把帧率压回 30。
@@ -603,6 +610,24 @@ Future<void> kgdShowGameModeDialog(FFI ffi, String id) async {
               title: const Text('物理手柄直通'),
               subtitle: Text(_controllersText()),
             ),
+            // 虚拟显示器：连上 Windows 时不会自动创建，只在这里（或 ⋮ 菜单）
+            // 由用户主动打开。
+            if (ffi.ffiModel.pi.platform == kPeerPlatformWindows &&
+                (ffi.ffiModel.pi.isRustDeskIdd ||
+                    ffi.ffiModel.pi.isAmyuniIdd)) ...[
+              const Divider(),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: kgdVirtualDisplayInUse(ffi, id),
+                onChanged: (v) async {
+                  await kgdToggleVirtualDisplayAsRemote(ffi, id, v);
+                  setState(() {});
+                },
+                title: Text(
+                    '以虚拟显示器当远端屏（${kgdVirtualDisplayInUse(ffi, id) ? '已开启' : '已关闭'}）'),
+                subtitle: const Text('临时在被控端插一块虚拟屏并切过去，连接时不会自动创建'),
+              ),
+            ],
             const SizedBox(height: 6),
             const Text(
               '实机手柄（Xbox / DualShock / DualSense）通过系统蓝牙配对后即可直通。'

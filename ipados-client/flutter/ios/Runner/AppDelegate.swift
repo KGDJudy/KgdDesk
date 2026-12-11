@@ -231,6 +231,97 @@ final class KgdGamepadBridge {
   }
 }
 
+/// 日志导出：把沙盒里的文件交给系统「存储到文件」面板，由用户自己选保存位置。
+///
+/// iOS 没有桌面端那种「另存为」对话框，能做的是 `UIDocumentPickerViewController`
+/// 的导出模式（iOS 14+）：用户选目录、点「存储」，系统负责拷贝并授予访问权限，
+/// App 不需要额外权限，也不会碰到用户别的文件。
+final class KgdFileBridge: NSObject, UIDocumentPickerDelegate {
+  static let shared = KgdFileBridge()
+
+  private var channel: FlutterMethodChannel?
+  /// 面板是模态的，同一时间只允许一个导出请求在等结果。
+  private var pending: FlutterResult?
+
+  private override init() {
+    super.init()
+  }
+
+  func start(with controller: FlutterViewController) {
+    guard channel == nil else { return }
+    let ch = FlutterMethodChannel(
+      name: "kgd/files", binaryMessenger: controller.binaryMessenger)
+    channel = ch
+    ch.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      switch call.method {
+      case "exportFile":
+        guard let args = call.arguments as? [String: Any],
+          let path = args["path"] as? String
+        else {
+          result(FlutterError(code: "bad-args", message: "缺少 path", details: nil))
+          return
+        }
+        self.export(path: path, result: result)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func export(path: String, result: @escaping FlutterResult) {
+    let url = URL(fileURLWithPath: path)
+    guard FileManager.default.fileExists(atPath: url.path) else {
+      result(FlutterError(code: "missing", message: "导出文件不存在", details: path))
+      return
+    }
+    guard pending == nil else {
+      result(FlutterError(code: "busy", message: "上一个导出面板还没关闭", details: nil))
+      return
+    }
+    guard let window = UIApplication.shared.windows.first(where: { $0.isKeyWindow }),
+      let presenter = Self.topViewController(from: window.rootViewController)
+    else {
+      result(FlutterError(code: "no-window", message: "窗口未就绪", details: nil))
+      return
+    }
+    let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+    picker.delegate = self
+    picker.modalPresentationStyle = .formSheet
+    pending = result
+    presenter.present(picker, animated: true)
+  }
+
+  private static func topViewController(from base: UIViewController?) -> UIViewController? {
+    guard let base = base else { return nil }
+    if let nav = base as? UINavigationController {
+      return topViewController(from: nav.visibleViewController)
+    }
+    if let tab = base as? UITabBarController {
+      return topViewController(from: tab.selectedViewController)
+    }
+    if let presented = base.presentedViewController {
+      return topViewController(from: presented)
+    }
+    return base
+  }
+
+  func documentPicker(
+    _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
+  ) {
+    pending?(true)
+    pending = nil
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    pending?(false)
+    pending = nil
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private var gamepadChannelReady = false
@@ -289,8 +380,10 @@ final class KgdGamepadBridge {
   }
 
   private func setupGamepadChannelIfNeeded() {
-    if gamepadChannelReady { return }
     guard let controller = window?.rootViewController as? FlutterViewController else { return }
+    // 日志导出的「存储到文件」面板通道，与手柄通道互不影响。
+    KgdFileBridge.shared.start(with: controller)
+    if gamepadChannelReady { return }
     KgdGamepadBridge.shared.start(with: controller)
     gamepadChannelReady = true
     bootLog("F gamepad-channel-ready")

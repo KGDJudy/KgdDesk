@@ -22,7 +22,7 @@ The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only add
 
 ## Current Release
 
-**1.0** (build 6)
+**1.0** (build 7)
 
 The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: the two clients have quite different capability sets, so a shared sequence would only make the number meaningless. To bump it, change `kIpadOsVersion` in `flutter/lib/mobile/pages/settings_page.dart` and pass the matching `--build-name`.
 
@@ -30,7 +30,7 @@ The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: t
 - **Package** — `arm64` only, `MinimumOSVersion 16.0`, `UIDeviceFamily [iPhone, iPad]`, unsigned, self-signed by TrollStore.
 - **Identity** — Bundle ID `com.kgd.kgddesk`, display name `KgdDesk`, and the same icon set as the macOS build (shield + monitor + gamepad).
 - **About page** — version shows 1.0, and the link on the right points at `https://github.com/KGDJudy/KgdDesk`.
-- **Logs** — Export Logs / log switch / clear history sit right below the privacy statement, with redaction on export; logs and exports live in the sandbox `Documents` folder and can be picked up from the Files app.
+- **Logs** — Export Logs / log switch / clear history sit right below the privacy statement, with redaction on export; an export raises the system "Save to Files" sheet so you pick the destination (on-device, iCloud Drive, external drive), and cancelling leaves the file in the sandbox `Documents/exports`.
 
 > Screenshots will be added after on-device verification.
 
@@ -41,11 +41,11 @@ The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: t
 - **Frame rate** — per-session `⋮ → Frame rate`: auto / 30 / 60 / 90 / 120 FPS or a custom 5–240; real output is still bounded by iPad decoding capacity rather than queued into latency.
 - **Bitrate** — per-session `⋮ → Bitrate`: auto, or 5–200 Mbps custom, converted to RustDesk's bitrate ratio for the peer's actual resolution; the dialog shows the protocol ceiling for that resolution.
 - **Game mode** — `⋮ → Game mode`: on-screen gamepad (two sticks, d-pad, ABXY, bumpers, triggers, Steam Big Picture button), draggable/resizable key layout and physical gamepad passthrough, see [Game mode](#game-mode).
-- **Virtual display** — `⋮ → Use virtual display as remote screen (on / off)` plugs a virtual monitor on a Windows peer with an IDD driver and switches to it in one tap.
+- **Virtual display** — `⋮ → Use virtual display as remote screen (on / off)` plugs a virtual monitor on a Windows peer with an IDD driver and switches to it in one tap. **No extra screen is created on connect** — only when you turn it on.
 - **Audio** — remote audio output; microphone uplink for voice chat (permission required).
 - **Input** — Bluetooth / Magic Keyboard in either 1:1 physical or character-map mode; touch mapped to the mouse, two-finger scrolling; pointer speed, button swap and wheel inversion.
 - **Files and clipboard** — text clipboard sync and two-way file transfer; received files can be saved to the Files app.
-- **Diagnostics** — one-click redacted log export, a log switch and clear-history on the About page; the export is reachable straight from the Files app.
+- **Diagnostics** — one-click redacted log export, a log switch and clear-history on the About page; an export lets you pick the destination, and cancelling keeps it under `exports` in the Files app.
 - **Deep link** — `KgdDesk://<peer-id>` connects directly; openable from Safari, Shortcuts or any other app.
 
 ## Game mode
@@ -56,6 +56,7 @@ All four pieces live in the session's `⋮` menu and are independent toggles:
 - **Key layout editor** — `⋮ → Game mode → Edit gamepad layout`: drag any key, pinch to resize, layout is stored in local options and restored next session, with a reset to default. The pad claims touch input, so tapping it never clicks the remote desktop underneath.
 - **Steam Big Picture** — the `STEAM` button (or `Game mode → Open Steam Big Picture`) makes a Windows peer run `steam://open/bigpicture` through Win+R; nothing needs to be installed on the peer.
 - **Physical gamepad passthrough** — iPadOS captures Xbox / DualShock / DualSense / MFi controllers with the system `GameController` framework and forwards buttons and axes with the same id table, 1:1, no remapping. Pair the controller in system Bluetooth settings first; connected device names show up in Game mode.
+- **Virtual display switch** — `Game mode → Use virtual display as remote screen (on / off)` is the same toggle as in the `⋮` menu; nothing is plugged in on connect, you open it explicitly here or in `⋮`.
 
 Whether passthrough reaches the game depends on the **peer**: ViGEmBus plus `ViGEmClient.dll` on Windows, `uinput` on Linux, and a HID device signed with `com.apple.developer.hid.virtual.device` on macOS. Without one, events are dropped with a single log line and only the on-screen pad is affected.
 
@@ -89,7 +90,7 @@ TrollStore handles signing and installation; no Apple ID is involved and the app
 
 `Settings → About` carries three entries below the privacy statement, mirroring macOS:
 
-- **Export Logs** — merges the main log with the `server/` and `cm/` sub-logs into a single txt and replaces the **local ID, server addresses and `password` / `pwd` / `token` / `secret` values with `***`**, ready to hand to a developer.
+- **Export Logs** — merges the main log with the `server/` and `cm/` sub-logs into a single txt and replaces the **local ID, server addresses and `password` / `pwd` / `token` / `secret` values with `***`**, ready to hand to a developer. The system "Save to Files" sheet then opens so you choose where it goes.
 - **Log switch** — turning it off sets the Rust log level to `Off`, so not a single line is written; the state is remembered in the local config and applied on the next launch. Turn it back on before troubleshooting.
 - **Clear history** — deletes every log except the one currently being written, plus the old files in `exports/`, and reports how much space was freed.
 
@@ -100,7 +101,7 @@ Documents/logs/     logs and rotations (daily + 16 MB per file, 90 files kept)
 Documents/exports/  exported KgdDesk-logs-ios-<timestamp>.txt
 ```
 
-`Info.plist` enables `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so both folders show up under **Files → On My iPad → KgdDesk** and an export can be shared with a long press — no "save as" needed (iOS has no usable save dialog).
+`Info.plist` enables `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so both folders show up under **Files → On My iPad → KgdDesk**. Exporting raises the system "Save to Files" sheet (`UIDocumentPickerViewController` in export mode) so you pick the folder yourself; if you cancel, the file stays in `Documents/exports` and can still be shared with a long press from the Files app.
 
 The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — on iPad that is software decoding, so this line matters.
 
@@ -114,9 +115,9 @@ Same source tree, but iPadOS imposes hard platform limits. The items below are *
 | Gamepad passthrough | Supported (gilrs) | **Supported (GameController)** | Capture uses the iOS framework, event ids and wire format unchanged; whether it reaches a game depends on the peer's virtual-pad backend (see [Game mode](#game-mode)) |
 | Hardware decoding | VideoToolbox | **Software decode** | The vcpkg iOS ffmpeg port is built with `--disable-videotoolbox`; enabling it requires patching `res/vcpkg/ffmpeg/portfile.cmake` and rebuilding |
 | System audio loopback | ScreenCaptureKit | **Not supported** | A host-side feature; the viewer does not need it |
-| "Save as" for log export | System file dialog | Lands in `Documents/exports` | iOS offers no usable save dialog, so the Files app is the way out |
+| Save destination for log export | System file dialog | **Supported** (system "Save to Files" sheet) | Built with `UIDocumentPickerViewController` export mode; on-device / iCloud / external drive, and cancelling keeps the file in `Documents/exports` |
 | Version number | 2.0.4 | **1.0 (independent)** | Different feature sets; no shared sequence |
-| Virtual display | No client-side switch | **Supported** (`⋮` menu toggle) | The virtual monitor comes from the peer's IDD driver, so it only applies to Windows peers; the iPad side plugs it in and switches to it |
+| Virtual display | No client-side switch | **Supported** (`⋮` / Game mode toggle) | The virtual monitor comes from the peer's IDD driver, so it only applies to Windows peers; the iPad side plugs it in and switches to it, and **nothing is created on connect** |
 | Distribution | Self-signed + DMG | Unsigned IPA + TrollStore | iPadOS does not sideload unsigned apps; TrollStore supplies the CoreTrust signature |
 
 **Practical advice** — software-decoded H.264 is light on an iPad; high-bitrate H.265 4K is CPU-heavy and runs hot. Prefer H.264 on the host, or keep H.265 at 1440p or below.
@@ -223,13 +224,14 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `patches/0001-ios-libc-constants.patch` | The `Cargo.toml` hunk above plus four cfg widenings in libc `src/unix/bsd/apple/mod.rs` | Same as above; macOS behaviour is unchanged |
 | `tools/prepare_ios_deps.sh` | Copies `libc-0.2.191` from the cargo cache into `vendor/libc/` and applies the patch (idempotent) | Keeps 5.7 MB of vendored dependency out of the repository |
 | `src/client.rs` | Same gate, but the mobile stub now carries the current session, the passthrough flag and `push_button` / `push_axis` / `push_reset` | `gilrs` has no iOS backend, so events come from the system framework or Flutter instead |
+| `src/client/io_loop.rs` | Skips the post-first-frame `virtual-display` replay on iOS | Upstream re-plugs every previously enabled virtual display on reconnect; the iPad side should only create it on demand |
 | `src/ffi_gamepad_ios.rs` | New: C ABI for Swift (`kgd_gamepad_button` / `_axis` / `_reset` / `_active`) | Swift-injected events must enter Rust directly; kept in its own file so `flutter_rust_bridge` does not treat it as a Flutter API |
 | `src/flutter_ffi.rs` | Added `session_gamepad_button` / `session_gamepad_axis` / `session_gamepad_reset` | The on-screen pad sends through these three |
 | `src/lib.rs` | `mod log_export` relaxed from "not android/ios" to "not android" | So iPadOS can export redacted logs |
 | `src/flutter_ffi.rs` | The four log FFIs (export / switch / query / clear) relaxed the same way; `main_get_data_dir_ios` now calls `init_log` and re-applies the stored switch | File logging needs `APP_DIR` resolved first, and iOS had no file logger at all |
 | `src/log_export.rs` | `sw_vers` and `system_profiler` are only probed on macOS; other targets get placeholders | Neither binary exists on iOS |
 | `libs/hbb_common/src/config.rs` | `Config::log_path()` gains an iOS branch → `Documents/logs`, with `create_dir_all` | The default branch resolved to the container root — unpredictable and invisible to the Files app |
-| `flutter/lib/mobile/pages/settings_page.dart` | Version shows 1.0 (`kIpadOsVersion`), link points at the project, three log entries added below the privacy statement | Independent versioning plus macOS-parity log tools |
+| `flutter/lib/mobile/pages/settings_page.dart` | Version shows 1.0 (`kIpadOsVersion`), link points at the project, three log entries added below the privacy statement; log export hands the file to a native save panel | Independent versioning plus macOS-parity log tools |
 | `flutter/ios/Podfile` | `platform :ios, '16.0'`; `IPHONEOS_DEPLOYMENT_TARGET = '16.0'`; optional `KGD_SPECS_REPO` mirror | iPadOS 16 floor plus a working mirror in mainland China |
 | `flutter/ios/Runner.xcodeproj/project.pbxproj` | Three deployment targets 15.0 → 16.0; three Bundle IDs → `com.kgd.kgddesk` | Identity and OS floor |
 | `flutter/ios/Runner/Info.plist` | Display name → `KgdDesk`; Local Network / Microphone / Photo usage strings plus `LSSupportsOpeningDocumentsInPlace`; removed `UIApplicationSceneManifest` | Runtime prompts, making Documents browsable in Files, and reverting to the classic lifecycle |
@@ -237,9 +239,9 @@ The delta against `macos-client/` is limited to the files below; everything else
 | `flutter/ios/Runner/SceneDelegate.swift` | Made self-contained (builds its own window); no longer calls back into `AppDelegate` | Without a scene manifest in Info.plist it is never instantiated; kept for project completeness |
 | `tools/build_ipa.sh` | Build, ad-hoc sign every framework, then zip | `--no-codesign` output is unsigned and quits on launch on iOS |
 | `flutter/ios/Runner/Runner.entitlements` | `aps-environment` removed | A TrollStore self-signed build carrying it will not install |
-| `flutter/lib/mobile/widgets/kgd_game_mode.dart` | New: game mode, frame rate and bitrate panels, on-screen pad and layout editor | UI for the six features above |
+| `flutter/lib/mobile/widgets/kgd_game_mode.dart` | New: game mode (with a virtual display switch), frame rate and bitrate panels, on-screen pad and layout editor; panel state lives outside the `show` builder | UI for the features above; state declared inside the builder is reset by every `setState`, which read as "taps do nothing" |
 | `flutter/lib/mobile/pages/remote_page.dart` | `⋮` menu gains game mode / frame rate / bitrate / virtual display, the pad overlays the canvas, saved gamepad and quality settings are restored per session | Same |
-| `flutter/ios/Runner/AppDelegate.swift` | New `KgdGamepadBridge`: `GCController` capture, id mapping and the `kgd/gamepad` channel | Physical gamepad passthrough |
+| `flutter/ios/Runner/AppDelegate.swift` | New `KgdGamepadBridge`: `GCController` capture, id mapping and the `kgd/gamepad` channel; new `KgdFileBridge` with the `kgd/files` channel and a `UIDocumentPickerViewController` export sheet | Physical gamepad passthrough and a user-selectable log export destination |
 | `flutter/ios/Runner/bridge_generated.h` | Added (copied from `flutter/macos/Runner/`) and both headers are deduped | `bindings.h` includes it; cbindgen emitted duplicate X11 typedefs that break the iOS PCH |
 | `flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset/` | 24 icons regenerated from the macOS `AppIcon.icns` (alpha flattened onto white) | Matches the macOS icon; iOS icons must not carry alpha |
 | `flutter/ios/exportOptions.plist` | Bundle ID → `com.kgd.kgddesk` | Signing / export configuration |
