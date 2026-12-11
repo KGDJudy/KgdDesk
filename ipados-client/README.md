@@ -47,6 +47,8 @@
 
 **第 1 步 · 取包**　从 Releases 下载 `KgdDesk-<版本>-ipados16-trollstore.ipa`。
 
+> 2.0.4 的 IPA 尚未发布到 Releases（等待真机验证），需要时按[从源码构建](#从源码构建)自行打包；发布后此处的下载入口即生效。
+
 **第 2 步 · 安装**（三种任选）
 
 1. **Filza**：把 IPA 拷进 iPad，在 Filza 中点开该 IPA → 选择「用 TrollStore 打开」→ Install。

@@ -47,6 +47,8 @@ Requires iPadOS **16.0** or later and a device with **TrollStore** installed (Co
 
 **Step 1 · Download** — grab `KgdDesk-<version>-ipados16-trollstore.ipa` from Releases.
 
+> The 2.0.4 IPA is not published to Releases yet (pending on-device verification). Build it yourself via [Build from Source](#build-from-source); the download entry here goes live once it is published.
+
 **Step 2 · Install** — any of the following:
 
 1. **Filza** — copy the IPA onto the iPad, tap it in Filza → "Open with TrollStore" → Install.
