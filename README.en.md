@@ -61,9 +61,10 @@ Display: default codec (auto / VP8 / VP9 / AV1 / H264 / H265) and other default 
 | [`harmony-client/`](harmony-client/README.md) | HarmonyOS client (ArkTS/ArkUI + C++ NAPI + Rust core) | HarmonyOS phones / tablets | Released |
 | [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Released |
 | [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Released |
+| [`ipados-client/`](ipados-client/README.md) | iPadOS viewer client (TrollStore install, iPadOS 16+) | iPadOS | Released |
 | `kaihong-client/` | HarmonyOS PC client / host | KaihongOS / HarmonyOS PC | Planned |
 
-The **HarmonyOS client**, the **Windows host** and the **macOS client** are published here. The macOS build is available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); see [macos-client/README.md](macos-client/README.md) for capabilities and build steps.
+The **HarmonyOS client**, the **Windows host**, the **macOS client** and the **iPadOS viewer client** are published here. The macOS build is available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS build ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only). See [macos-client/README.md](macos-client/README.md) and [ipados-client/README.md](ipados-client/README.md) for capabilities and build steps.
 
 ## HarmonyOS client highlights
 
@@ -115,6 +116,7 @@ The macOS end is client and host in one: it can connect to other RustDesk-compat
 - HarmonyOS client: [harmony-client/README.md](harmony-client/README.md#构建)
 - Windows host: [windows-client/README.md](windows-client/README.md#构建)
 - macOS client: [macos-client/README.md](macos-client/README.md#从源码构建)
+- iPadOS viewer client: [ipados-client/README.md](ipados-client/README.md#build-from-source)
 
 ## Acknowledgements
 

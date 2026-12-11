@@ -1,0 +1,62 @@
+From: KgdDesk <noreply@kgddesk.local>
+Subject: [PATCH] libc 0.2.191: 让 apple 目标共享内核控制 socket 常量
+
+上游 libc 只在 target_os = "macos" 下导出 sockaddr_ctl / CTLIOCGINFO /
+SYSPROTO_* / RTM_IFINFO2，而 webrtc 依赖的 nix 与 sysinfo 在 iOS 目标上
+照样引用它们，导致 aarch64-apple-ios 编译失败。iOS 与 macOS 共用同一套
+Darwin 内核头，放宽 cfg 不改变 macOS 行为。
+
+---
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -249,6 +249,10 @@
+ # This allows building and running on systems without libxdo installed (e.g., Wayland-only)
+ [patch.crates-io]
+ libxdo-sys = { path = "libs/libxdo-sys-stub" }
++# iOS 构建：上游 libc 只在 macos 下导出 sockaddr_ctl / RTM_IFINFO2 / SYSPROTO_*，
++# 而 webrtc 依赖的 nix 与 sysinfo 会在所有 apple 目标上引用它们；
++# vendor 一份 libc 0.2.191，把这几处 cfg 放宽到 ios，macOS 行为不变。
++libc = { path = "vendor/libc" }
+ # Upstream reserves a frame's whole declared length as soon as its header is in, so a header alone
+ # buys an allocation the size it names, bounded only by max_frame_size. This fork grows the read
+ # buffer one read_buffer_size chunk at a time as the bytes actually arrive. Patched rather than
+--- a/vendor/libc/src/unix/bsd/apple/mod.rs
++++ b/vendor/libc/src/unix/bsd/apple/mod.rs
+@@ -831,7 +831,9 @@
+     }
+ 
+     #[exhaustive] // FIXME(exhaustive): review for 1.0
+-    #[cfg(target_os = "macos")]
++    // iOS 与 macOS 共用内核控制 socket 结构；上游只对 macos 导出，
++    // 而 webrtc->nix 会在所有 apple 目标上引用它。
++    #[cfg(any(target_os = "macos", target_os = "ios"))]
+     pub struct sockaddr_ctl {
+         pub sc_len: c_uchar,
+         pub sc_family: c_uchar,
+@@ -2802,7 +2804,7 @@
+ pub const MINCORE_MODIFIED_OTHER: c_int = 0x10;
+ 
+ cfg_if! {
+-    if #[cfg(target_os = "macos")] {
++    if #[cfg(any(target_os = "macos", target_os = "ios"))] {
+         pub const CTLIOCGINFO: c_ulong = 0xc0644e03;
+     }
+ }
+@@ -3075,7 +3077,7 @@
+ pub const AF_VSOCK: c_int = 40;
+ 
+ cfg_if! {
+-    if #[cfg(target_os = "macos")] {
++    if #[cfg(any(target_os = "macos", target_os = "ios"))] {
+         // sys/sys_domain.h
+         pub const AF_SYS_CONTROL: c_int = 2;
+         pub const SYSPROTO_EVENT: c_int = 1;
+@@ -3920,7 +3922,7 @@
+ pub const NET_RT_DUMP2: c_int = 0x0007;
+ 
+ cfg_if! {
+-    if #[cfg(target_os = "macos")] {
++    if #[cfg(any(target_os = "macos", target_os = "ios"))] {
+         // net/route.h
+         pub const RTF_DELCLONE: c_int = 0x80;
+         pub const RTF_CLONING: c_int = 0x100;

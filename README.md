@@ -63,9 +63,10 @@ KgdDesk macOS 客户端 v2.0.4 设置界面：
 | [`harmony-client/`](harmony-client/README.md) | 鸿蒙版客户端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | HarmonyOS 手机 / 平板 | 已开源 |
 | [`windows-client/`](windows-client/README.md) | Windows 客户端 / 被控端（含虚拟显示器 VDD） | Windows | 已开源 |
 | [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 已开源 |
+| [`ipados-client/`](ipados-client/README.md) | iPadOS 控制端（TrollStore 安装，iPadOS 16+） | iPadOS | 已开源 |
 | `kaihong-client/` | 鸿蒙 PC 客户端 / 被控端 | KaihongOS / HarmonyOS PC | 规划中 |
 
-当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端** 与 **macOS 客户端**；macOS 端安装包见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)，能力与构建说明见 [macos-client/README.md](macos-client/README.md)。
+当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端** 与 **iPadOS 控制端**；macOS 安装包见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)，iPadOS 端为未签名 IPA、经 TrollStore 侧载（iPadOS 16+，只做控制端），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)。
 
 ## 鸿蒙版客户端能力概览
 
@@ -117,6 +118,7 @@ macOS 端客户端与被控端合一：既能连别人的 RustDesk 兼容 ID，�
 - 鸿蒙版客户端：[harmony-client/README.md](harmony-client/README.md#构建)
 - Windows 被控端：[windows-client/README.md](windows-client/README.md#构建)
 - macOS 客户端：[macos-client/README.md](macos-client/README.md#从源码构建)
+- iPadOS 控制端：[ipados-client/README.md](ipados-client/README.md#从源码构建)
 
 ## 致谢
 
