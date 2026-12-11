@@ -22,7 +22,7 @@
 
 ## 当前版本
 
-**1.0**（构建号 7）
+**1.0**（构建号 8）
 
 iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端功能集差别大，绑在一起只会让版本号失去意义。要改版本号，改 `flutter/lib/mobile/pages/settings_page.dart` 里的 `kIpadOsVersion`，并在打包时同步 `--build-name`。
 
@@ -58,7 +58,7 @@ iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端�
 - **物理手柄直通**：iPadOS 用系统 `GameController` 框架采集 Xbox / DualShock / DualSense / MFi 手柄，按键与摇杆按同一张编号表推给 Rust，再以 `gamepad_event` 直通给被控端，不做按键重映射。手柄先按系统设置里的蓝牙配对，配好后 `游戏模式` 里会显示已连接的设备名。
 - **虚拟显示器开关**：`游戏模式 → 以虚拟显示器当远端屏（已开启 / 已关闭）`，和 `⋮` 菜单里的是同一个开关；连上 Windows 被控端时不会自动插屏，要在这里（或 `⋮`）主动打开。
 
-直通能否生效，取决于**被控端**有没有虚拟手柄回放能力：Windows 需要 ViGEmBus 与 `ViGEmClient.dll`，Linux 用 `uinput`（内核自带），macOS 需要带 `com.apple.developer.hid.virtual.device` 权限的签名。被控端不具备时手柄事件会被丢弃并只写一行日志，屏幕虚拟手柄不受影响。
+直通能否生效，取决于**被控端**有没有手柄回放能力：必须是带手柄后端的 KgdDesk 构建（**原版 RustDesk 没有这套后端，收到 `gamepad_event` 会直接忽略**）。Windows 还需要 ViGEmBus 驱动与 `ViGEmClient.dll`，Linux 用 `uinput`（内核自带），macOS 需要带 `com.apple.developer.hid.virtual.device` 权限的签名。被控端不具备时手柄事件会被丢弃，屏幕虚拟手柄和实体手柄都不会有反应；iPad 侧日志里仍能看到 `gamepad event #N`，可据此判断事件确实已发出。
 
 ## 安装
 
@@ -102,6 +102,8 @@ Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
 ```
 
 `Info.plist` 打开了 `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace`，这两个目录在 **「文件」App → 我的 iPad → KgdDesk** 里可见。导出日志时会拉起系统的「存储到文件」面板（`UIDocumentPickerViewController` 的导出模式），可以自己选保存目录；取消保存时文件仍留在 `Documents/exports`，也可以在「文件」App 里长按分享。
+
+帧率、码率、手柄事件都会留痕：`flutter: set custom fps -> N`、`flutter: set custom image quality -> percent N`、`gamepad event #N ...`。排查「点了没生效」时先看这三行有没有出现——出现了说明指令已经出了 iPad，问题在被控端；没出现才是界面没发出去。
 
 日志正文里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络——iPad 上是软解，这条尤其有用。
 

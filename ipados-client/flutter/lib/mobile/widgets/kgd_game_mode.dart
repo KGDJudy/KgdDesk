@@ -439,6 +439,9 @@ Future<void> kgdShowBitrateDialog(FFI ffi, String id) async {
   // 「自定义码率」重置回「自动」，滑杆随之变灰，看起来就是点不动。
   var isCustom = savedMode.startsWith('custom');
   var mbps = customMbps.clamp(5.0, 200.0).toDouble();
+  // 已下发给被控端的比例（0 = 自动）。点选/拖动后立刻回显，
+  // 用来确认「这次改动真的发出去了」，而不是只改了界面。
+  var appliedPercent = currentPercent;
   ffi.dialogManager.show((setState, close, context) {
     Future<void> applyAuto() async {
       // 自动 = 回到画质预设（Balanced 67% 基准），再按当前帧率补一次，
@@ -454,6 +457,8 @@ Future<void> kgdShowBitrateDialog(FFI ffi, String id) async {
         await bind.sessionSetCustomFps(sessionId: sessionId, fps: 0);
       }
       bind.mainSetLocalOption(key: kKgdOptionBitrateMode, value: '');
+      appliedPercent = 0;
+      setState(() {});
     }
 
     Future<void> applyCustom(double value) async {
@@ -463,6 +468,8 @@ Future<void> kgdShowBitrateDialog(FFI ffi, String id) async {
           sessionId: sessionId, value: percent);
       bind.mainSetLocalOption(
           key: kKgdOptionBitrateMode, value: 'custom:${value.round()}');
+      appliedPercent = percent;
+      setState(() {});
     }
 
     return CustomAlertDialog(
@@ -524,10 +531,12 @@ Future<void> kgdShowBitrateDialog(FFI ffi, String id) async {
             ),
             const SizedBox(height: 4),
             Text(
-              isCustom
-                  ? '实际约为 ${(kgdPercentToMbps(kgdMbpsToPercent(mbps, width, height), width, height)).toStringAsFixed(1)} Mbps'
-                  : '自动：由画质预设与被控端 ABR 决定，不固定码率',
+              appliedPercent <= 0
+                  ? '已生效：自动（由画质预设与被控端 ABR 决定）'
+                  : '已生效：约 ${kgdPercentToMbps(appliedPercent, width, height).toStringAsFixed(1)} Mbps'
+                      '（比例 ${(appliedPercent / 50).toStringAsFixed(2)}，协议值 $appliedPercent）',
               style: const TextStyle(fontSize: 11),
+              textAlign: TextAlign.center,
             ),
           ],
         ),
@@ -554,6 +563,9 @@ Future<void> kgdShowGameModeDialog(FFI ffi, String id) async {
       if (!on) {
         kgdGamepadEditing.value = false;
         await kgdPadReset(sessionId);
+      } else {
+        // 被控端没有手柄回放能力时，按键不会「没反应地」消失——至少先说明白。
+        showToast('虚拟手柄已显示；被控端需支持手柄回放，按键才会在游戏里生效');
       }
       setState(() {});
     }
@@ -631,8 +643,10 @@ Future<void> kgdShowGameModeDialog(FFI ffi, String id) async {
             const SizedBox(height: 6),
             const Text(
               '实机手柄（Xbox / DualShock / DualSense）通过系统蓝牙配对后即可直通。'
-              '直通需要被控端也支持手柄回放：Windows 需 ViGEmBus，Linux 用 uinput，'
-              'macOS 需带虚拟 HID 权限的签名。被控端不支持时，游戏里不会有反应。',
+              '手柄事件要能被游戏看到，被控端必须运行带手柄回放的版本：'
+              'Windows 需要 KgdDesk/RustDesk 的手柄后端 + ViGEmBus 驱动 + ViGEmClient.dll，'
+              'Linux 用内核 uinput，macOS 需带虚拟 HID 权限的签名。'
+              '原版 RustDesk 没有这套后端，屏幕手柄和实体手柄都不会有反应。',
               style: TextStyle(fontSize: 11),
             ),
           ],

@@ -489,8 +489,15 @@ pub fn session_get_image_quality(session_id: SessionID) -> Option<String> {
 }
 
 pub fn session_set_image_quality(session_id: SessionID, value: String) {
+    log::info!("flutter: set image quality preset -> {}", value);
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.save_image_quality(value);
+    } else {
+        log::warn!(
+            "flutter: set image quality {} but session {:?} not found",
+            value,
+            session_id
+        );
     }
 }
 
@@ -584,8 +591,21 @@ pub fn session_is_keyboard_mode_supported(session_id: SessionID, mode: String) -
 }
 
 pub fn session_set_custom_image_quality(session_id: SessionID, value: i32) {
+    // 留痕：码率菜单改完到底有没有下发，日志里必须能看见。
+    // `value` 是协议里的百分比，被控端换算成「基准码率 × value/50」。
+    log::info!(
+        "flutter: set custom image quality -> percent {} (ratio {:.2})",
+        value,
+        value as f32 / 50.0
+    );
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.save_custom_image_quality(value);
+    } else {
+        log::warn!(
+            "flutter: set custom image quality {} but session {:?} not found",
+            value,
+            session_id
+        );
     }
 }
 
@@ -1060,8 +1080,40 @@ enum GamepadKind {
 }
 
 fn send_gamepad_event(session_id: SessionID, evt: base::message_proto::GamepadEvent) {
+    // 留痕：屏幕虚拟手柄/实体手柄的事件有没有真的出 Rust。
+    // 被控端不支持手柄回放时这里照样会打日志，正好用来区分
+    // 「客户端没发」和「被控端丢了」两种情况。前 20 个全记，之后每 200 个记一次。
+    static GAMEPAD_EVENT_SEQ: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+    let seq = GAMEPAD_EVENT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if seq <= 20 || seq % 200 == 0 {
+        use base::message_proto::gamepad_event::Union;
+        match &evt.union {
+            Some(Union::Button(b)) => log::info!(
+                "gamepad event #{} button id={} index={} pressed={}",
+                seq,
+                evt.id,
+                b.index,
+                b.pressed
+            ),
+            Some(Union::Axis(a)) => log::info!(
+                "gamepad event #{} axis id={} index={} value={}",
+                seq,
+                evt.id,
+                a.index,
+                a.value
+            ),
+            _ => log::info!("gamepad event #{} unknown", seq),
+        }
+    }
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.send_gamepad_event(evt);
+    } else {
+        log::warn!(
+            "gamepad event #{} dropped: session {:?} not found",
+            seq,
+            session_id
+        );
     }
 }
 

@@ -22,7 +22,7 @@ The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only add
 
 ## Current Release
 
-**1.0** (build 7)
+**1.0** (build 8)
 
 The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: the two clients have quite different capability sets, so a shared sequence would only make the number meaningless. To bump it, change `kIpadOsVersion` in `flutter/lib/mobile/pages/settings_page.dart` and pass the matching `--build-name`.
 
@@ -58,7 +58,7 @@ All four pieces live in the session's `⋮` menu and are independent toggles:
 - **Physical gamepad passthrough** — iPadOS captures Xbox / DualShock / DualSense / MFi controllers with the system `GameController` framework and forwards buttons and axes with the same id table, 1:1, no remapping. Pair the controller in system Bluetooth settings first; connected device names show up in Game mode.
 - **Virtual display switch** — `Game mode → Use virtual display as remote screen (on / off)` is the same toggle as in the `⋮` menu; nothing is plugged in on connect, you open it explicitly here or in `⋮`.
 
-Whether passthrough reaches the game depends on the **peer**: ViGEmBus plus `ViGEmClient.dll` on Windows, `uinput` on Linux, and a HID device signed with `com.apple.developer.hid.virtual.device` on macOS. Without one, events are dropped with a single log line and only the on-screen pad is affected.
+Whether passthrough reaches the game depends on the **peer** running a KgdDesk build that includes the gamepad backend — **stock RustDesk has none and silently ignores `gamepad_event`**. On Windows it additionally needs the ViGEmBus driver plus `ViGEmClient.dll`; Linux uses `uinput`, macOS needs a HID device signed with `com.apple.developer.hid.virtual.device`. Without it nothing reaches the game, neither from the on-screen pad nor from a physical controller; the iPad log still shows `gamepad event #N`, which tells you the events did leave the device.
 
 ## Installation
 
@@ -102,6 +102,8 @@ Documents/exports/  exported KgdDesk-logs-ios-<timestamp>.txt
 ```
 
 `Info.plist` enables `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so both folders show up under **Files → On My iPad → KgdDesk**. Exporting raises the system "Save to Files" sheet (`UIDocumentPickerViewController` in export mode) so you pick the folder yourself; if you cancel, the file stays in `Documents/exports` and can still be shared with a long press from the Files app.
+
+Frame rate, bitrate and gamepad events are all traced: `flutter: set custom fps -> N`, `flutter: set custom image quality -> percent N` and `gamepad event #N ...`. When something "does not apply", check these three first: if they show up, the command left the iPad and the peer is the problem; if not, the UI never sent it.
 
 The `video perf:` line in the log carries `recv/show/drop/decode/convert/copy/frame/queue` plus `cap=` (decode throughput ceiling). If `show` stays below `recv` and `drop` keeps climbing, the bottleneck is local decoding rather than the network — on iPad that is software decoding, so this line matters.
 
