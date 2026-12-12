@@ -4,7 +4,7 @@
 
 KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端、macOS 客户端、iPadOS 控制端与鸿蒙 PC 被控端，面向游戏串流、日常远控和现场排障场景。
 
-KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, a Windows host, a macOS client, and a HarmonyOS PC host.
+KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, a Windows host, a macOS client, an iPadOS client, and a HarmonyOS PC host.
 
 ## 界面预览
 
@@ -66,7 +66,7 @@ KgdDesk macOS 客户端 v2.0.4 设置界面：
 | [`ipados-client/`](ipados-client/README.md) | iPadOS 控制端（TrollStore 安装，iPadOS 16+） | iPadOS | 已开源 |
 | `kaihong-client/` | 鸿蒙 PC 客户端 / 被控端 | KaihongOS / HarmonyOS PC | 规划中 |
 
-当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端** 与 **iPadOS 控制端**；macOS 安装包见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)，iPadOS 端为未签名 IPA、经 TrollStore 侧载（iPadOS 16+，只做控制端），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)。
+当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端** 与 **iPadOS 控制端**；macOS 与 iPadOS 安装包均见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)（iPadOS 端为未签名 IPA，经 TrollStore 侧载，iPadOS 16+，只做控制端），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)。
 
 ## 鸿蒙版客户端能力概览
 
@@ -97,7 +97,7 @@ KgdDesk macOS 客户端 v2.0.4 设置界面：
 - 远程页窗口化与全屏切换、工具栏快捷操作，多显示器会话可在物理屏与虚拟屏之间切换
 - 文本剪贴板同步与双向文件传输
 - 键盘 / 鼠标操作注入到对端，控制端与被控端共用同一套输入映射
-- 与鸿蒙版客户端、macOS 端互通，可互相控制（鸿蒙版被控能力暂未突破）
+- 与鸿蒙版客户端、macOS 端互通，可互相控制
 
 ## macOS 客户端 / 被控端能力概览
 
@@ -111,18 +111,37 @@ macOS 端客户端与被控端合一：既能连别人的 RustDesk 兼容 ID，�
 - 手柄直通：按键 / 摇杆 / 扳机原样转发，摇杆死区默认 8% 可调
 - 文本剪贴板同步、双向文件传输
 - 诊断：关于页日志开关、一键导出脱敏日志、清除历史日志
-- 已知限制：发布包为 Intel `x86_64` 单架构（Apple 芯片走 Rosetta），未做 Apple 公证，被控端暂不支持虚拟显示器
 
 ## iPadOS 控制端能力概览
 
-iPad 端只做控制端：用 iPad 连接别人的 RustDesk 兼容 ID，或在局域网内直连。界面与协议沿用 KgdDesk 2.0.4 同源代码，安装包为未签名 IPA，经 TrollStore 自签装到 iPadOS 16 及以上的设备。**当前版本 1.0**，从 1.0 起独立计数，不跟随 macOS 端。
+iPad 端只做控制端：用 iPad 连接别人的 RustDesk 兼容 ID，或在局域网内直连。界面与协议沿用 KgdDesk 2.0.4 同源代码，安装包为未签名 IPA，经 TrollStore 自签装到 iPadOS 16 及以上的设备。**当前版本 1.0（构建号 11）**，从 1.0 起独立计数，不跟随 macOS 端。
 
 - 连接兼容 RustDesk 的远程 ID、中继与 API 服务器，可填自建服务器与 Server Key；直连优先，失败自动走中继
-- 画面 H.265 优先，按对端能力回退 H.264 / VP9 / AV1 / VP8；GPU 纹理渲染，失败自动退回软件渲染；平滑 / 清晰两种缩放滤波
+- 画面 H.265 优先，按对端能力回退 H.264 / VP9 / AV1 / VP8；VideoToolbox 硬件解码，画面走 GPU 纹理渲染；平滑 / 清晰两种缩放滤波
+- 帧率与码率会话内可调（帧率 5–240 FPS、码率 5–200 Mbps），实际输出受本机解码能力约束，不为凑帧堆积延迟
 - 触屏直接映射为鼠标并支持双指滚动，蓝牙 / 妙控键盘支持 `1:1 传输` 与 `Map` 字符两种模式，指针速度、左右键交换、滚轮反转均可调
+- 游戏模式：屏幕虚拟手柄（双摇杆 / 十字键 / ABXY / 肩键 / 扳机 / `STEAM`）、键位拖动与双指缩放、实体手柄直通、Steam 大屏
+- 虚拟显示器：`⋮` 或游戏模式面板一次点击，给 Windows 被控端插一块虚拟屏并切过去
 - 接收远端声音，麦克风上行可用于语音；文本剪贴板同步与双向文件传输
 - 诊断：关于页一键导出脱敏日志（本机 ID、服务器地址、密码等已打码）、日志开关、清除历史日志；导出件在「文件」App → 我的 iPad → KgdDesk 里可取
-- 已知限制：iOS 不允许第三方 App 做被控端；手柄直通为空实现；解码为软解（vcpkg 的 iOS ffmpeg 端口未开 VideoToolbox），高码率 H.265 会发热掉帧
+
+界面预览（iPad 真机连 Windows 被控端，H.265、93 Mbps、4:2:0）：
+
+游戏模式面板 —— 屏幕虚拟手柄开关、键位拖动与双指缩放改大小、Steam 大屏、物理手柄直通、虚拟显示器开关：
+
+<img src="docs/screenshots/ipados-game-mode-panel.jpg" width="760" alt="iPadOS 控制端 · 游戏模式面板">
+
+Steam 大屏模式下叠加屏幕虚拟手柄（14.4 MB/s、87 fps、延迟 20 ms、H.265）：
+
+<img src="docs/screenshots/ipados-steam-bigpicture.jpg" width="760" alt="iPadOS 控制端 · Steam 大屏与屏幕虚拟手柄">
+
+关于页 —— 版本 1.0、构建日期、导出日志 / 日志开关 / 清除历史日志（设备 ID 已打码）：
+
+<img src="docs/screenshots/ipados-settings-about.jpg" width="760" alt="iPadOS 控制端 · 设置关于页">
+
+会话菜单 —— 游戏模式、帧率、码率、以虚拟显示器当远端屏、系统密码、剪贴板、`Ctrl+Alt+Del`、重启 / 锁定、阻止用户输入、刷新画面、录屏、复制指纹：
+
+<img src="docs/screenshots/ipados-session-menu.jpg" width="760" alt="iPadOS 控制端 · 会话菜单">
 
 ## 构建
 

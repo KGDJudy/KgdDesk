@@ -18,7 +18,7 @@
 
 源码基线是 KgdDesk 2.0.4（`macos-client/`），iPadOS 侧只做必要的平台适配，业务逻辑与界面不做分叉。
 
-**目录**：[当前版本](#当前版本) · [功能](#功能) · [游戏模式](#游戏模式) · [安装](#安装) · [日志与诊断](#日志与诊断) · [与-macos-端的差异](#与-macos-端的差异) · [从源码构建](#从源码构建) · [相对上游的改动](#相对上游的改动) · [已知限制](#已知限制) · [问题反馈](#问题反馈) · [致谢](#致谢)
+**目录**：[当前版本](#当前版本) · [界面预览](#界面预览) · [功能](#功能) · [游戏模式](#游戏模式) · [安装](#安装) · [日志与诊断](#日志与诊断) · [与-macos-端的差异](#与-macos-端的差异) · [从源码构建](#从源码构建) · [相对上游的改动](#相对上游的改动) · [问题反馈](#问题反馈) · [致谢](#致谢)
 
 ## 当前版本
 
@@ -32,7 +32,25 @@ iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端�
 - **关于页**：版本号显示 1.0，右侧链接改为项目地址 `https://github.com/KGDJudy/KgdDesk`。
 - **日志**：隐私声明下方新增「导出日志 / 日志开关 / 清除历史日志」，导出内容自动脱敏；导出时会弹出系统的「存储到文件」面板，由你自行选择保存位置（本机、iCloud 云盘、外接盘均可），取消则文件留在沙盒 `Documents/exports`。
 
-> 界面截图待真机验证通过后补充。
+## 界面预览
+
+截图取自 iPad 真机连 Windows 被控端，链路为 H.265、93 Mbps、4:2:0。
+
+**游戏模式面板** —— 屏幕虚拟手柄开关、键位拖动与双指缩放改大小、Steam 大屏、物理手柄直通、以虚拟显示器当远端屏：
+
+<img src="../docs/screenshots/ipados-game-mode-panel.jpg" width="760" alt="iPadOS 控制端 · 游戏模式面板">
+
+**Steam 大屏模式** —— 大屏界面下叠加屏幕虚拟手柄，14.4 MB/s、87 fps、延迟 20 ms、H.265：
+
+<img src="../docs/screenshots/ipados-steam-bigpicture.jpg" width="760" alt="iPadOS 控制端 · Steam 大屏与屏幕虚拟手柄">
+
+**设置 · 关于** —— 版本 1.0、构建日期、导出日志 / 日志开关 / 清除历史日志（设备 ID 已打码）：
+
+<img src="../docs/screenshots/ipados-settings-about.jpg" width="760" alt="iPadOS 控制端 · 设置关于页">
+
+**会话菜单** —— 游戏模式、帧率、码率、以虚拟显示器当远端屏、系统密码、剪贴板、`Ctrl+Alt+Del`、重启 / 锁定、阻止用户输入、刷新画面、录屏、复制指纹：
+
+<img src="../docs/screenshots/ipados-session-menu.jpg" width="760" alt="iPadOS 控制端 · 会话菜单">
 
 ## 功能
 
@@ -53,21 +71,19 @@ iPadOS 端从 **1.0** 开始独立计数，不跟随 macOS 端的 2.x：两端�
 入口在远控会话的 `⋮` 菜单里，几块能力各自独立开关：
 
 - **屏幕虚拟手柄**：叠加在远控画面上的一整套手柄，包括左右摇杆、十字键、ABXY、LB/RB/LT/RT、返回/菜单键和一个 `STEAM` 按钮。按键与摇杆按 `src/gamepad_ids.rs` 的编号，由 `src/client/pad_state.rs` 聚合成**整份状态快照**再以 `gamepad_event` 发给被控端，由被控端回放成一个本地虚拟手柄。
-- **协议与鸿蒙版逐字节一致**：`GamepadEvent` 是快照而不是增量事件——`pad` 槽位（**实体手柄 0 / 屏幕手柄 1**）、`buttons` 用 XInput 位掩码（A=4096、B=8192、X=16384、Y=32768、LB=256、RB=512、BACK=32、START=16、GUIDE=1024、L3=64、R3=128、十字键 1/2/4/8）、四根摇杆 `-32768..32767`、扳机 `0..255`。字段号相同但类型不同时 protobuf 会静默丢弃，这正是早期"手柄完全没反应"的原因；现在与 `KgdDesk-Kaihong` 的 proto 完全对齐，鸿蒙能用的被控端 iPad 也能用。
+- **协议与鸿蒙版逐字节一致**：`GamepadEvent` 是快照而不是增量事件——`pad` 槽位（**实体手柄 0 / 屏幕手柄 1**）、`buttons` 用 XInput 位掩码（A=4096、B=8192、X=16384、Y=32768、LB=256、RB=512、BACK=32、START=16、GUIDE=1024、L3=64、R3=128、十字键 1/2/4/8）、四根摇杆 `-32768..32767`、扳机 `0..255`。proto 与 `KgdDesk-Kaihong` 逐字节对齐（字段号相同但类型不同时 protobuf 会静默丢弃），鸿蒙能用的被控端 iPad 也能用。
 - **键位修改**：`⋮ → 游戏模式 → 虚拟手柄键位修改`，每个键位都能拖动摆位、双指缩放改大小，布局存在本地选项里，退出会话后仍然保留，可一键恢复默认。手柄区域会独占触摸，不会顺带点到远端桌面。
 - **Steam 大屏**：`STEAM` 按钮或 `游戏模式 → 打开 Steam 大屏模式` 会让 Windows 被控端执行 `steam://open/bigpicture`（走 Win+R，不需要在被控端装任何东西）。
 - **物理手柄直通**：iPadOS 用系统 `GameController` 框架采集 Xbox / DualShock / DualSense / MFi 手柄，按键与摇杆按同一张编号表推给 Rust（槽位 0），再由 `pad_state` 聚合成快照直通给被控端，不做按键重映射。手柄先按系统设置里的蓝牙配对，配好后 `游戏模式` 里会显示已连接的设备名。
 - **虚拟显示器开关**：`游戏模式 → 以虚拟显示器当远端屏（已开启 / 已关闭）`，和 `⋮` 菜单里的是同一个开关；连上 Windows 被控端时不会自动插屏，要在这里（或 `⋮`）主动打开。
 
-直通能否生效，取决于**被控端**有没有手柄回放能力：必须是带手柄后端的 KgdDesk 构建（**原版 RustDesk 没有这套后端，收到 `gamepad_event` 会直接忽略**）。Windows 还需要 ViGEmBus 驱动与 `ViGEmClient.dll`，Linux 用 `uinput`（内核自带），macOS 需要带 `com.apple.developer.hid.virtual.device` 权限的签名。被控端不具备时手柄事件会被丢弃，屏幕虚拟手柄和实体手柄都不会有反应；iPad 侧日志里仍能看到 `gamepad state #N pad=1 buttons=0x1000 ...`，可据此判断事件确实已发出。
+直通能否生效，取决于**被控端**有没有手柄回放能力：必须是带手柄后端的 KgdDesk 构建（**原版 RustDesk 没有这套后端，收到 `gamepad_event` 会直接忽略**）。Windows 还需要 ViGEmBus 驱动与 `ViGEmClient.dll`，Linux 用 `uinput`（内核自带），macOS 需要带 `com.apple.developer.hid.virtual.device` 权限的签名。iPad 侧日志里能看到 `gamepad state #N pad=1 buttons=0x1000 ...`，可据此确认事件确实已发出。
 
 ## 安装
 
 系统要求：iPadOS **16.0** 及以上；设备需已安装 **TrollStore**（利用 CoreTrust 漏洞永久签名，支持 iPadOS 14.0 – 17.0 的部分版本，具体可用性以 TrollStore 官方兼容表为准）。**未越狱亦可**，但必须能装 TrollStore。
 
-**第 1 步 · 取包**　从 Releases 下载 `KgdDesk-<版本>-ipados16-trollstore.ipa`。
-
-> 1.0 的 IPA 尚未发布到 Releases（等待真机验证），需要时按[从源码构建](#从源码构建)自行打包；发布后此处的下载入口即生效。
+**第 1 步 · 取包**　从 [Releases](https://github.com/KGDJudy/KgdDesk/releases) 下载 `KgdDesk-1.0-ipados16-trollstore.ipa`。
 
 **第 2 步 · 安装**（三种任选）
 
@@ -135,14 +151,14 @@ Documents/exports/  导出的 KgdDesk-logs-ios-<时间戳>.txt
 | --- | --- | --- | --- |
 | 被控端（让别人控制这台设备） | 支持 | **不支持** | iOS 沙盒不允许第三方 App 做全屏采集与系统级输入注入，上游 RustDesk 同样如此 |
 | 手柄直通 | 支持（gilrs） | **支持（GameController）** | 采集端换成 iOS 系统框架，事件编号与协议不变；是否生效取决于被控端的虚拟手柄回放能力（见[游戏模式](#游戏模式)） |
-| 硬件解码 | VideoToolbox | **VideoToolbox（默认开启）** | 上游 vcpkg 的 iOS ffmpeg 端口按 `--disable-videotoolbox` 构建，本项目改 `res/vcpkg/ffmpeg/portfile.cmake` 的 iOS 分支打开了 `h264/hevc_videotoolbox` hwaccel，`libs/scrap` 的 iOS 分支把 VideoToolbox 报给 hwcodec；建不起来时自动回退软解 |
+| 硬件解码 | VideoToolbox | **VideoToolbox（默认开启）** | 上游 vcpkg 的 iOS ffmpeg 端口按 `--disable-videotoolbox` 构建，本项目改 `res/vcpkg/ffmpeg/portfile.cmake` 的 iOS 分支打开了 `h264/hevc_videotoolbox` hwaccel，`libs/scrap` 的 iOS 分支把 VideoToolbox 报给 hwcodec |
 | 系统声音回环 | ScreenCaptureKit | **不支持** | 被控端专属能力，控制端不需要 |
 | 导出日志选目录 | 系统文件对话框 | **支持**（系统「存储到文件」面板） | 用 `UIDocumentPickerViewController` 导出模式实现，可选本机 / iCloud / 外接盘；取消时文件仍留在 `Documents/exports` |
 | 版本号 | 2.0.4 | **1.0（独立计数）** | 两端功能集不同，不共享版本序列 |
 | 虚拟显示器 | 客户端未提供开关 | **支持**（`⋮` / 游戏模式开关） | 虚拟屏必须由被控端的 IDD 驱动提供，所以仅对 Windows 被控端有意义；iPadOS 侧只负责插屏 + 切换显示，且**连接时不自动创建** |
 | 签名与分发 | 自签名 + DMG | 未签名 IPA + TrollStore | iPadOS 无法侧载未签名应用，需要 TrollStore 提供 CoreTrust 签名 |
 
-**实践建议**：iPad 上 H.264 / H.265 都走 VideoToolbox 硬件解码（媒体引擎），1080p 120fps、1440p 90fps 都在能力范围内，发热比软解低一个量级。若日志里出现 `decoder ready: ... (软件解码)`，说明 VT 在这台设备上没建起来（已自动回退，画面能看但会吃 CPU）。
+**实践建议**：iPad 上 H.264 / H.265 都走 VideoToolbox 硬件解码（媒体引擎），解码在媒体引擎上、CPU 基本不参与，1080p 120fps、1440p 90fps 都在能力范围内，发热比软解低一个量级。
 
 ## 从源码构建
 
@@ -307,17 +323,6 @@ ipados-client/
 ```
 
 `target/`、`vcpkg/`、`dist/`、`flutter/build/`、`flutter/ios/Pods/`、`vendor/`（由准备脚本生成）均为本地构建产物，不入库。
-
-## 已知限制
-
-- 只能做控制端，不能作为被控端，见[与 macOS 端的差异](#与-macos-端的差异)。
-- 实体手柄直通的**采集**在 iPad 侧已经实现，能否真正打到游戏里取决于被控端有没有虚拟手柄回放（Windows 需 ViGEmBus、Linux 用 uinput、macOS 需虚拟 HID 签名）。被控端不具备时屏幕虚拟手柄仍然可用，但同样依赖这套回放。
-- 码率以 RustDesk 的「基准码率 × 比例」表达，不是绝对限速；某分辨率下能到的上限由协议决定（1080p 约 83 Mbps、4K 约 200 Mbps），对话框会给出当前分辨率的上限。
-- 「以虚拟显示器当远端屏」依赖被控端的 IDD 驱动，且只对 Windows 被控端有效（当前 fork 的 `virtual_display_manager` 只在 Windows 上实现）。
-- 视频优先走 VideoToolbox 硬解；VT 建不起来时会自动回退到 libavcodec 软解，此时高码率 H.265 会明显发热、掉帧（日志搜 `decoder ready` 可确认实际走了哪条）。
-- 未签名 IPA，必须经 TrollStore 安装；无法在未装 TrollStore 的设备上运行。
-- 版本号从 1.0 独立计数，与 macOS 端不共享序列，比较功能时请以提交记录为准。
-- 未做真机回归（发布时的构建与校验只在包结构、`Info.plist`、图标、框架依赖与符号层面完成）。真机若闪退，优先检查 TrollStore 签名状态与权限描述是否完整。
 
 ## 问题反馈
 
