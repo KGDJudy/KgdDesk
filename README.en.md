@@ -64,7 +64,7 @@ Display: default codec (auto / VP8 / VP9 / AV1 / H264 / H265) and other default 
 | [`ipados-client/`](ipados-client/README.md) | iPadOS viewer client (TrollStore install, iPadOS 16+) | iPadOS | Released |
 | `kaihong-client/` | HarmonyOS PC client / host | KaihongOS / HarmonyOS PC | Planned |
 
-The **HarmonyOS client**, the **Windows host**, the **macOS client** and the **iPadOS viewer client** are published here. The macOS build is available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS build ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only). See [macos-client/README.md](macos-client/README.md) and [ipados-client/README.md](ipados-client/README.md) for capabilities and build steps.
+The **HarmonyOS client**, the **Windows host**, the **macOS client** and the **iPadOS viewer client** are published here. Both the macOS and iPadOS builds are available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS one ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only). See [macos-client/README.md](macos-client/README.md) and [ipados-client/README.md](ipados-client/README.md) for capabilities and build steps.
 
 ## HarmonyOS client highlights
 
@@ -108,19 +108,38 @@ The macOS end is client and host in one: it can connect to other RustDesk-compat
 - Gamepad passthrough: buttons, sticks and triggers forwarded as-is; 8% default stick dead zone, adjustable
 - Text clipboard sync and two-way file transfer
 - Diagnostics: log switch, one-tap masked log export, and history log cleanup on the About page
-- Known limits: Intel `x86_64` single-arch build (Apple silicon runs via Rosetta), not notarized by Apple, no virtual display on the host side yet
 
 
 ## iPadOS viewer client highlights
 
-The iPad build is viewer-only: connect an iPad to any RustDesk-compatible ID, or to a host on the local network. It shares the KgdDesk 2.0.4 source; the package is an unsigned IPA, self-signed by TrollStore on iPadOS 16 and later. **Current version 1.0**, counted independently from macOS.
+The iPad build is viewer-only: connect an iPad to any RustDesk-compatible ID, or to a host on the local network. It shares the KgdDesk 2.0.4 source; the package is an unsigned IPA, self-signed by TrollStore on iPadOS 16 and later. **Current version 1.0 (build 11)**, counted independently from macOS.
 
 - Connects to RustDesk-compatible remote IDs; supports custom ID / relay / API servers and a server key, direct-first with automatic relay fallback
-- Video prefers H.265 and falls back to H.264 / VP9 / AV1 / VP8; GPU texture rendering with automatic software fallback; smooth and sharp scaling filters
+- Video prefers H.265 and falls back to H.264 / VP9 / AV1 / VP8; VideoToolbox hardware decoding with GPU texture rendering; smooth and sharp scaling filters
+- Frame rate (5–240 FPS) and bitrate (5–200 Mbps) adjustable per session, bounded by local decoding capability instead of queuing latency
 - Touch maps to the mouse with two-finger scrolling; Bluetooth / Magic Keyboard supports both the 1:1 physical and character-map modes, plus pointer speed, button swap and wheel inversion
+- Game mode: on-screen virtual gamepad (sticks, D-pad, ABXY, shoulders, triggers, `STEAM`), draggable and pinch-scalable layout, physical gamepad passthrough, Steam Big Picture
+- Virtual display: one tap inserts a virtual monitor on a Windows host and switches to it; never created automatically on connect
 - Receives remote audio; microphone uplink for voice; text clipboard sync and two-way file transfer
 - Diagnostics: one-click redacted export (local ID, server addresses and passwords masked), log switch and clear history; exports are reachable under Files → On My iPad → KgdDesk
-- Known limits: iOS does not allow third-party apps to act as a host; gamepad passthrough is stubbed; decoding is software-only (the vcpkg iOS ffmpeg port has VideoToolbox disabled), so high-bitrate H.265 runs hot and drops frames
+
+Preview (iPad against a Windows host over H.265 at 93 Mbps, 4:2:0):
+
+Game mode panel — on-screen gamepad switch, layout editing, Steam Big Picture, physical gamepad passthrough, virtual display:
+
+<img src="docs/screenshots/ipados-game-mode-panel.jpg" width="760" alt="iPadOS client · game mode panel">
+
+Steam Big Picture with the on-screen gamepad on top (14.4 MB/s, 87 fps, 20 ms latency, H.265):
+
+<img src="docs/screenshots/ipados-steam-bigpicture.jpg" width="760" alt="iPadOS client · Steam Big Picture with on-screen gamepad">
+
+About page — version 1.0, build date, log export / switch / cleanup (device ID masked):
+
+<img src="docs/screenshots/ipados-settings-about.jpg" width="760" alt="iPadOS client · settings about page">
+
+Session menu — game mode, frame rate, bitrate, virtual display, OS password, clipboard, `Ctrl+Alt+Del`, reboot / lock, block input, refresh, recording, copy fingerprint:
+
+<img src="docs/screenshots/ipados-session-menu.jpg" width="760" alt="iPadOS client · session menu">
 
 ## Build
 

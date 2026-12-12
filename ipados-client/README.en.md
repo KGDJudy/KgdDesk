@@ -18,7 +18,7 @@
 
 The source baseline is KgdDesk 2.0.4 (`macos-client/`). The iPadOS port only adds the platform adaptations it truly needs — no fork of the UI or business logic.
 
-**Contents:** [Current Release](#current-release) · [Features](#features) · [Installation](#installation) · [Logs and Diagnostics](#logs-and-diagnostics) · [Differences from macOS](#differences-from-macos) · [Build from Source](#build-from-source) · [Changes vs. Upstream](#changes-vs-upstream) · [Known Limitations](#known-limitations) · [Feedback](#feedback) · [Credits](#credits)
+**Contents:** [Current Release](#current-release) · [Preview](#preview) · [Features](#features) · [Installation](#installation) · [Logs and Diagnostics](#logs-and-diagnostics) · [Differences from macOS](#differences-from-macos) · [Build from Source](#build-from-source) · [Changes vs. Upstream](#changes-vs-upstream) · [Feedback](#feedback) · [Credits](#credits)
 
 ## Current Release
 
@@ -32,7 +32,25 @@ The iPadOS build counts from **1.0** on its own and does not follow macOS 2.x: t
 - **About page** — version shows 1.0, and the link on the right points at `https://github.com/KGDJudy/KgdDesk`.
 - **Logs** — Export Logs / log switch / clear history sit right below the privacy statement, with redaction on export; an export raises the system "Save to Files" sheet so you pick the destination (on-device, iCloud Drive, external drive), and cancelling leaves the file in the sandbox `Documents/exports`.
 
-> Screenshots will be added after on-device verification.
+## Preview
+
+Captured on a real iPad connected to a Windows host over H.265 at 93 Mbps, 4:2:0.
+
+**Game mode panel** — on-screen gamepad switch, layout editing with pinch-to-scale, Steam Big Picture, physical gamepad passthrough, virtual display:
+
+<img src="../docs/screenshots/ipados-game-mode-panel.jpg" width="760" alt="iPadOS client · game mode panel">
+
+**Steam Big Picture** — on-screen gamepad over the Big Picture UI, 14.4 MB/s, 87 fps, 20 ms latency, H.265:
+
+<img src="../docs/screenshots/ipados-steam-bigpicture.jpg" width="760" alt="iPadOS client · Steam Big Picture with on-screen gamepad">
+
+**Settings · About** — version 1.0, build date, log export / switch / cleanup (device ID masked):
+
+<img src="../docs/screenshots/ipados-settings-about.jpg" width="760" alt="iPadOS client · settings about page">
+
+**Session menu** — game mode, frame rate, bitrate, virtual display, OS password, clipboard, `Ctrl+Alt+Del`, reboot / lock, block input, refresh, recording, copy fingerprint:
+
+<img src="../docs/screenshots/ipados-session-menu.jpg" width="760" alt="iPadOS client · session menu">
 
 ## Features
 
@@ -65,9 +83,7 @@ Whether passthrough reaches the game depends on the **peer** running a KgdDesk b
 
 Requires iPadOS **16.0** or later and a device with **TrollStore** installed (CoreTrust-based permanent signing; availability depends on the TrollStore compatibility table). **No jailbreak is needed**, but TrollStore itself must be installable on the device.
 
-**Step 1 · Download** — grab `KgdDesk-<version>-ipados16-trollstore.ipa` from Releases.
-
-> The 1.0 IPA is not published to Releases yet (pending on-device verification). Build it yourself via [Build from Source](#build-from-source); the download entry here goes live once it is published.
+**Step 1 · Download** — grab `KgdDesk-1.0-ipados16-trollstore.ipa` from [Releases](https://github.com/KGDJudy/KgdDesk/releases).
 
 **Step 2 · Install** — any of the following:
 
@@ -301,17 +317,6 @@ ipados-client/
 ```
 
 `target/`, `vcpkg/`, `dist/`, `flutter/build/`, `flutter/ios/Pods/` and the generated `vendor/` are local build artefacts and are not tracked.
-
-## Known Limitations
-
-- Viewer-only; it cannot act as a host. See [Differences from macOS](#differences-from-macos).
-- Gamepad *capture* is implemented on iPad, but passthrough only lands in a game when the peer can replay a virtual pad (ViGEmBus on Windows, `uinput` on Linux, a virtually-signed HID device on macOS). Without it the on-screen pad is affected too.
-- Bitrate is expressed as RustDesk's "base bitrate × ratio" rather than an absolute cap; the reachable ceiling depends on the protocol at that resolution (about 83 Mbps at 1080p, 200 Mbps at 4K) and the dialog reports it.
-- "Use virtual display as remote screen" needs the peer's IDD driver and only works against Windows peers.
-- Video prefers VideoToolbox decoding; if VT cannot be created it falls back to libavcodec software decoding, where high-bitrate H.265 runs hot and drops frames (search `decoder ready` to see which path is active).
-- The IPA is unsigned and must be installed through TrollStore; it will not run on devices without it.
-- Versioning starts at 1.0 and is independent of macOS — compare features by commit history, not by number.
-- No on-device regression was performed at release time: verification covered package layout, `Info.plist`, icons, framework dependencies and symbols only. If the app crashes on device, check the TrollStore signing state and the usage descriptions first.
 
 ## Feedback
 
