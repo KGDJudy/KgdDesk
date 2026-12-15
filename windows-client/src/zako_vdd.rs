@@ -600,6 +600,75 @@ mod imp {
         found
     }
 
+    /// 是否存在 `Root\ZakoVDD` 的设备节点（不论当前是否正常启动）。
+    /// 全新机器上驱动包只是进了驱动库、并没有设备节点，需要单独创建；
+    /// 已经有节点（例如驱动损坏待修复）时不能再建，否则会出现两块重复的适配器。
+    fn zako_device_node_exists() -> bool {
+        use winapi::{
+            shared::{
+                devguid::GUID_DEVCLASS_DISPLAY,
+                minwindef::DWORD,
+            },
+            um::{
+                cguid::GUID_NULL,
+                setupapi::{
+                    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
+                    SetupDiGetDeviceRegistryPropertyW, SP_DEVINFO_DATA,
+                },
+            },
+        };
+        const SPDRP_HARDWAREID: DWORD = 0x0000_0001;
+        const INVALID_HANDLE_VALUE: winapi::shared::ntdef::HANDLE = -1isize as _;
+
+        let set = unsafe {
+            SetupDiGetClassDevsW(
+                &GUID_DEVCLASS_DISPLAY,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if set == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut found = false;
+        let mut index = 0;
+        let mut info = SP_DEVINFO_DATA {
+            cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+            ClassGuid: GUID_NULL,
+            DevInst: 0,
+            Reserved: 0,
+        };
+        loop {
+            if unsafe { SetupDiEnumDeviceInfo(set, index, &mut info) } == FALSE {
+                break;
+            }
+            index += 1;
+            let mut buffer = [0u16; 512];
+            let ok = unsafe {
+                SetupDiGetDeviceRegistryPropertyW(
+                    set,
+                    &mut info,
+                    SPDRP_HARDWAREID,
+                    std::ptr::null_mut(),
+                    buffer.as_mut_ptr() as _,
+                    (buffer.len() * 2) as _,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == FALSE {
+                continue;
+            }
+            let hwid = String::from_utf16_lossy(&buffer).to_lowercase();
+            if hwid.contains(&HARDWARE_ID.to_lowercase()) {
+                found = true;
+                break;
+            }
+        }
+        unsafe { SetupDiDestroyDeviceInfoList(set) };
+        found
+    }
+
     fn probe() -> Probe {
         let version = registry_driver_version();
         let names = zako_display_names();
@@ -1384,19 +1453,31 @@ mod imp {
         }
 
         set_stage("installing", "正在安装驱动…");
-        if let Ok((code, out)) = run_cmd(
+        let mut notes: Vec<String> = Vec::new();
+        match run_cmd(
             "pnputil.exe",
             &["/add-driver", inf.as_str(), "/install"],
             Duration::from_secs(300),
         ) {
-            // 0 = 成功，3010 = 需要重启，259 = 已经存在。
-            if code != 0 && code != 3010 && code != 259 {
-                log::warn!("ZakoVDD: pnputil add-driver returned {code}: {out}");
+            Ok((code, out)) => {
+                // 0 = 成功，3010 = 需要重启，259 = 已经存在。
+                if code != 0 && code != 3010 && code != 259 {
+                    log::warn!("ZakoVDD: pnputil add-driver returned {code}: {out}");
+                    notes.push(format!("安装驱动包失败（pnputil {code}）：{}", clip(&out)));
+                }
+            }
+            Err(err) => {
+                log::warn!("ZakoVDD: pnputil add-driver failed: {err}");
+                notes.push(format!("安装驱动包失败：{err}"));
             }
         }
 
-        if probe().installed {
-            // 驱动包已在驱动库，但没有设备节点：创建 Root 枚举设备。
+        // 注意：`probe().installed` 只反映「有没有设备绑定了这块驱动」。
+        // 全新机器的 pnputil 只是把驱动包加进驱动库，并不会创建 Root 枚举设备节点，
+        // 这时 installed 仍然是 false —— 所以这里要按「还没有可用的设备节点」来判断，
+        // 否则创建适配器这一步会被跳过，校验必然失败（老版本装不上的原因）。
+        let after_add = probe();
+        if !after_add.available && !zako_device_node_exists() {
             let mut reboot_required = false;
             set_stage("installing", "正在创建虚拟显示适配器…");
             if let Err(err) = unsafe {
@@ -1405,11 +1486,11 @@ mod imp {
                     HARDWARE_ID,
                     &mut reboot_required,
                 )
-            }
-            {
+            } {
                 let text = err.to_string();
                 if !text.contains("already") && !text.contains("已存在") {
                     log::warn!("ZakoVDD: create device failed: {text}");
+                    notes.push(format!("创建虚拟显示适配器失败：{text}"));
                 }
             }
         }
@@ -1417,16 +1498,72 @@ mod imp {
         set_stage("verifying", "正在校验驱动状态…");
         let installed = wait_until(|| probe().installed, Duration::from_secs(60));
         if !installed {
-            return Err("驱动安装未完成，请重启系统后重试".to_owned());
+            let detail = if notes.is_empty() {
+                String::new()
+            } else {
+                format!("（{}）", notes.join("；"))
+            };
+            return Err(format!(
+                "驱动安装未完成{detail}，请重启系统后重试；若仍失败，请确认系统为 Windows 10 22H2 及以上，并以管理员身份重试"
+            ));
         }
         let available = wait_until(|| probe().available, Duration::from_secs(60));
         if !available {
+            let detail = if notes.is_empty() {
+                String::new()
+            } else {
+                format!("（{}）", notes.join("；"))
+            };
             return Err(format!(
-                "基地虚拟显示驱动 {} 已安装，但控制接口尚未就绪，请重启系统后重试",
+                "基地虚拟显示驱动 {} 已安装，但控制接口尚未就绪{detail}，请重启系统后重试",
+                latest.version
+            ));
+        }
+        let current = probe().version;
+        if version_newer(&latest.version, &short_version(&current)) {
+            return Err(format!(
+                "当前生效的仍是旧版本 {}（最新 {}），请重启系统后再更新一次",
+                short_version(&current),
                 latest.version
             ));
         }
         Ok(format!("基地虚拟显示驱动 {} 安装完成", latest.version))
+    }
+
+    /// 取命令行输出的首个非空行并截断，避免把整段 pnputil 输出塞进界面提示。
+    fn clip(text: &str) -> String {
+        let line = text
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default();
+        let mut out: String = line.chars().take(120).collect();
+        if line.chars().count() > 120 {
+            out.push('…');
+        }
+        out
+    }
+
+    /// 从 `pnputil /enum-drivers` 的输出里找 `zakovdd.inf` 对应的发布名（`oemNN.inf`）。
+    /// 注册表里的 DriverInfFiles 在刚安装完、尚未重启时可能还查不到，命令行输出更可靠。
+    fn published_driver_name() -> Option<String> {
+        let (code, out) = run_cmd("pnputil.exe", &["/enum-drivers"], Duration::from_secs(60)).ok()?;
+        if code != 0 && out.is_empty() {
+            return None;
+        }
+        for block in out.split("\r\n\r\n").flat_map(|b| b.split("\n\n")) {
+            if !block.to_lowercase().contains(INF_STORE_KEY) {
+                continue;
+            }
+            for token in block.split_whitespace() {
+                let token = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
+                let lower = token.to_lowercase();
+                if lower.starts_with("oem") && lower.ends_with(".inf") {
+                    return Some(lower);
+                }
+            }
+        }
+        None
     }
 
     fn uninstall_driver() -> Result<String, String> {
@@ -1443,17 +1580,33 @@ mod imp {
             errors.push(format!("移除设备失败: {err}"));
         }
 
-        if let Some(oem) = driver_store_inf_name() {
+        let oem = published_driver_name().or_else(driver_store_inf_name);
+        if let Some(oem) = oem {
             set_stage("uninstalling", "正在删除驱动包…");
-            if let Ok((code, out)) = run_cmd(
-                "pnputil.exe",
-                &["/delete-driver", oem.as_str(), "/uninstall", "/force"],
-                Duration::from_secs(180),
-            ) {
-                // 0 = 成功，3010 = 需要重启。
-                if code != 0 && code != 3010 {
-                    errors.push(format!("pnputil 返回 {code}: {out}"));
+            // 设备刚移除时驱动文件可能还被占用，删不掉就稍等重试几次。
+            let mut last = String::new();
+            let mut ok = false;
+            for attempt in 0..3 {
+                if attempt > 0 {
+                    std::thread::sleep(Duration::from_secs(2));
                 }
+                match run_cmd(
+                    "pnputil.exe",
+                    &["/delete-driver", oem.as_str(), "/uninstall", "/force"],
+                    Duration::from_secs(180),
+                ) {
+                    // 0 = 成功，3010 = 需要重启。
+                    Ok((code, _)) if code == 0 || code == 3010 => {
+                        ok = true;
+                        break;
+                    }
+                    Ok((code, out)) => last = format!("pnputil 返回 {code}: {}", clip(&out)),
+                    Err(err) => last = err,
+                }
+            }
+            if !ok && !last.is_empty() {
+                log::warn!("ZakoVDD: delete driver package failed: {last}");
+                errors.push(format!("删除驱动包失败（{last}）"));
             }
         }
 

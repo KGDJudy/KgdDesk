@@ -34,16 +34,16 @@ KgdDesk for Windows is the host side of the suite — screen capture and hardwar
 - **手柄直通：** 依赖开源虚拟手柄驱动 ViGEmBus，设置页可一键「重装最新版」（自动从 GitHub 下载官方版，先卸载再安装，强制覆盖本地同版本或更高版本）与「卸载驱动」。
 - **输入与基础能力：** 鼠标 / 键盘 / 文本注入、默认触控板速度可调、剪切板文本同步、文件传输，沿用 RustDesk 的协议与实现；可接自建 ID / 中继服务器。
 - **日志工具：** 「允许导出日志」开关、一键导出、删除历史日志，并在设置页显示现有日志文件数与占用体积。
-- **驱动自维护：** 基地虚拟显示驱动支持「检查更新」（只读取 GitHub 版本号，安装/修复/更新时才下载）与「卸载驱动」，卸载后远控回到修改物理屏分辨率的方式。
+- **驱动自维护：** 基地虚拟显示驱动支持「检查更新」（只读取 GitHub 版本号，安装/修复/更新时才下载）、「安装 / 修复 / 更新」与「卸载驱动」（连驱动包一并清理），卸载后远控回到修改物理屏分辨率的方式。全新安装会先入驱动库再自动创建 Root 枚举适配器节点，并在失败时把真实原因（pnputil 返回码 / 创建设备错误）带在提示里。
 
 ## 下载
 
-从 [Releases](https://github.com/KGDJudy/KgdDesk/releases) 下载 `KgdDesk-1.7.5-Setup.exe`（当前 **1.7.5**）。
+从 [Releases](https://github.com/KGDJudy/KgdDesk/releases) 下载 `KgdDesk-1.7.6-Setup.exe`（当前 **1.7.6**）。
 
 | 方式 | 命令 / 说明 |
 | --- | --- |
 | 图形安装 | 双击安装包按向导完成，需要管理员权限（安装服务与虚拟显示驱动） |
-| 静默安装 | `KgdDesk-1.7.5-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` |
+| 静默安装 | `KgdDesk-1.7.6-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` |
 
 系统要求：
 
@@ -79,7 +79,7 @@ flutter build windows --release
 
 ### 打包
 
-Inno Setup 脚本 `installer/KgdDesk.iss`，配合 `installer/build_setup.ps1` 收集 payload 并替换版本号，产物为 `dist/KgdDesk-<version>-Setup.exe`。**本仓库当前安装包即 1.7.5。**
+Inno Setup 脚本 `installer/KgdDesk.iss`，配合 `installer/build_setup.ps1` 收集 payload 并替换版本号，产物为 `dist/KgdDesk-<version>-Setup.exe`。**本仓库当前安装包即 1.7.6。**
 
 脚本里的工具链路径按开发机约定（`D:\kgd_ws\tools\...`），换机器构建时改 `build_setup.ps1` 顶部两行（`$Root`、`ISCC.exe` 路径）即可。
 
@@ -122,11 +122,12 @@ KgdDesk.exe --log-tools=clear   # 删除历史日志
 - **帧率停在 60 上不去。** 依次排查：显卡是否有硬件编码、控制端帧率上限是否设为 90 / 120、虚拟屏刷新率是否被降（1.7.5 起会话内只升不降）。服务端日志里 `video fps: target 90, sent …, encoded …, cap/conv/enc/send …` 会指出卡在取帧还是编码。
 - **无头机器（无物理显示器）连上后没有画面。** 把「显示器配置」设为「仅使用此显示器」或「设为主显示器」，用虚拟屏当主屏。
 - **手柄不识别。** 打开「输入与外设 → 手柄」，确认 ViGEmBus 驱动状态正常；异常时点「重装最新版」（需要管理员权限与联网）。
+- **基地虚拟显示驱动一直安装失败（→ 1.7.6）。** 1.7.5 及以前在全新机器上执行完 `pnputil` 后，把「创建虚拟显示适配器」这一步错挂在了“设备已存在”判断下，导致设备节点从未创建、校验必然报「驱动安装未完成，请重启系统后重试」。1.7.6 起改为按“是否已有可用设备节点”判断并自动创建，失败提示也会带上 pnputil / 创建设备的具体错误；升级安装包后重新点「安装驱动」即可。
 - **安装后服务启动失败。** 多为安全软件拦截服务注册或驱动安装，添加信任后重装；也请确认安装包来自本仓库 Releases。
 
 ## 目录结构
 
-源码为本项目实际使用的 RustDesk 1.7.5 工作树快照（含全部本地改动），`libs/hbb_common` 已由子模块改为内置源码，克隆后可直接编译：
+源码为本项目实际使用的 RustDesk 1.7.6 工作树快照（含全部本地改动），`libs/hbb_common` 已由子模块改为内置源码，克隆后可直接编译：
 
 ```text
 windows-client/

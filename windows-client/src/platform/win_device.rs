@@ -205,7 +205,7 @@ unsafe fn is_same_hardware_id(
         SPDRP_HARDWAREID,
         null_mut(),
         cur_hardware_id.as_mut_ptr() as _,
-        cur_hardware_id.len() as _,
+        (cur_hardware_id.len() * 2) as _,
         null_mut(),
     ) == FALSE
     {
