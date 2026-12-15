@@ -310,6 +310,8 @@ struct RgbaData {
     // We must check the `rgba_valid` before reading [rgba].
     data: Vec<u8>,
     valid: bool,
+    /// 置为 valid 的时刻，用于判断 Dart 侧是不是长时间没取走。
+    valid_since: Option<std::time::Instant>,
 }
 
 pub type FlutterRgbaRendererPluginOnRgba = unsafe extern "C" fn(
@@ -320,6 +322,32 @@ pub type FlutterRgbaRendererPluginOnRgba = unsafe extern "C" fn(
     height: c_int,
     dst_rgba_stride: c_int,
 );
+
+/// KgdDesk: 零拷贝入口。`pixel_buffer` 是已 retain 的 CVPixelBufferRef，
+/// 所有权随调用转移给插件（插件内 NV12 -> BGRA 在 GPU 上完成）。
+pub type FlutterRgbaRendererPluginOnCvPixelBuffer = unsafe extern "C" fn(
+    texture_rgba: *mut c_void,
+    pixel_buffer: *mut c_void,
+    width: c_int,
+    height: c_int,
+);
+
+/// 纹理插件是否带零拷贝符号（旧版插件 / 非 macOS 为 false）
+#[cfg(target_os = "macos")]
+static CV_PIXBUF_AVAILABLE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[inline]
+pub fn cv_pixbuf_available() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        CV_PIXBUF_AVAILABLE.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
 
 #[cfg(feature = "vram")]
 pub type FlutterGpuTextureRendererPluginCApiSetTexture =
@@ -346,6 +374,8 @@ struct VideoRenderer {
     map_display_sessions: Arc<RwLock<HashMap<usize, DisplaySessionInfo>>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     on_rgba_func: Option<Symbol<'static, FlutterRgbaRendererPluginOnRgba>>,
+    #[cfg(target_os = "macos")]
+    on_cv_pixbuf_func: Option<Symbol<'static, FlutterRgbaRendererPluginOnCvPixelBuffer>>,
     #[cfg(feature = "vram")]
     on_texture_func: Option<Symbol<'static, FlutterGpuTextureRendererPluginCApiSetTexture>>,
 }
@@ -370,6 +400,28 @@ impl Default for VideoRenderer {
                 log::error!("Failed to load texture rgba renderer plugin, {e}");
                 None
             }
+        };
+        #[cfg(target_os = "macos")]
+        let on_cv_pixbuf_func = match &*TEXTURE_RGBA_RENDERER_PLUGIN {
+            Ok(lib) => {
+                let find_sym_res = unsafe {
+                    lib.symbol::<FlutterRgbaRendererPluginOnCvPixelBuffer>(
+                        "FlutterRgbaRendererPluginOnCVPixelBuffer",
+                    )
+                };
+                match find_sym_res {
+                    Ok(sym) => {
+                        CV_PIXBUF_AVAILABLE.store(true, std::sync::atomic::Ordering::Relaxed);
+                        Some(sym)
+                    }
+                    Err(e) => {
+                        // 旧插件没有零拷贝入口：不报错，继续走内存路径
+                        log::info!("FlutterRgbaRendererPluginOnCVPixelBuffer not found, {e}");
+                        None
+                    }
+                }
+            }
+            Err(_) => None,
         };
         #[cfg(feature = "vram")]
         let on_texture_func = match &*TEXTURE_GPU_RENDERER_PLUGIN {
@@ -398,6 +450,8 @@ impl Default for VideoRenderer {
             is_support_multi_ui_session: false,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             on_rgba_func,
+            #[cfg(target_os = "macos")]
+            on_cv_pixbuf_func,
             #[cfg(feature = "vram")]
             on_texture_func,
         }
@@ -513,7 +567,7 @@ impl VideoRenderer {
     /// 返回 `None` 表示这一帧没有写进纹理（纹理未注册、尺寸不匹配、插件符号缺失），
     /// 调用方应当退回软渲染；返回 `Some(true)` 表示写入成功且需要通知 Dart 重绘。
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub fn on_rgba(&self, display: usize, rgba: &scrap::ImageRgb) -> Option<bool> {
+    pub fn on_rgba(&self, display: usize, rgba: &mut scrap::ImageRgb) -> Option<bool> {
         let mut write_lock = self.map_display_sessions.write().unwrap();
         let opt_info = if !self.is_support_multi_ui_session {
             write_lock.values_mut().next()
@@ -546,30 +600,65 @@ impl VideoRenderer {
             info.size = (rgba.w, rgba.h);
             info.notify_render_type = None;
         }
-        // 插件符号没拿到（framework 没加载 / dylib 缺失）时不要假装成功，
-        // 否则调用方会跳过软渲染，画面直接黑掉。
-        let Some(func) = &self.on_rgba_func else {
-            return None;
-        };
-        let copy_start = std::time::Instant::now();
-        unsafe {
-            func(
-                info.texture_rgba_ptr as _,
-                rgba.raw.as_ptr() as _,
-                rgba.raw.len() as _,
-                rgba.w as _,
-                rgba.h as _,
-                rgba.align() as _,
-            )
-        };
-        crate::client::VIDEO_SHOWN_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        #[cfg(feature = "hwcodec")]
-        scrap::hwcodec::perf::set_copy(copy_start.elapsed().as_micros() as _);
-        if info.notify_render_type != Some(RenderType::PixelBuffer) {
-            info.notify_render_type = Some(RenderType::PixelBuffer);
-            Some(true)
+        // 零拷贝帧：把解码器带出来的 CVPixelBuffer 直接交给插件在 GPU 上转 BGRA，
+        // 不再经过「内存 NV12 -> libyuv -> 内存 BGRA -> memcpy」这几道搬运。
+        #[cfg(target_os = "macos")]
+        if rgba.hw_frame {
+            if rgba.hw_pixbuf == 0 {
+                // 已经被别的 UI 会话消费过了
+                return None;
+            }
+            let Some(cv_func) = &self.on_cv_pixbuf_func else {
+                rgba.clear_hw_pixbuf();
+                return None;
+            };
+            let copy_start = std::time::Instant::now();
+            let pb = rgba.hw_pixbuf;
+            // 所有权转给插件（指针已 retain 过，插件 takeRetainedValue）
+            rgba.hw_pixbuf = 0;
+            unsafe {
+                cv_func(
+                    info.texture_rgba_ptr as _,
+                    pb as _,
+                    rgba.w as _,
+                    rgba.h as _,
+                )
+            };
+            crate::client::VIDEO_SHOWN_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(feature = "hwcodec")]
+            scrap::hwcodec::perf::set_copy(copy_start.elapsed().as_micros() as _);
+            if info.notify_render_type != Some(RenderType::PixelBuffer) {
+                info.notify_render_type = Some(RenderType::PixelBuffer);
+                Some(true)
+            } else {
+                Some(false)
+            }
         } else {
-            Some(false)
+            // 插件符号没拿到（framework 没加载 / dylib 缺失）时不要假装成功，
+            // 否则调用方会跳过软渲染，画面直接黑掉。
+            let Some(func) = &self.on_rgba_func else {
+                return None;
+            };
+            let copy_start = std::time::Instant::now();
+            unsafe {
+                func(
+                    info.texture_rgba_ptr as _,
+                    rgba.raw.as_ptr() as _,
+                    rgba.raw.len() as _,
+                    rgba.w as _,
+                    rgba.h as _,
+                    rgba.align() as _,
+                )
+            };
+            crate::client::VIDEO_SHOWN_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(feature = "hwcodec")]
+            scrap::hwcodec::perf::set_copy(copy_start.elapsed().as_micros() as _);
+            if info.notify_render_type != Some(RenderType::PixelBuffer) {
+                info.notify_render_type = Some(RenderType::PixelBuffer);
+                Some(true)
+            } else {
+                Some(false)
+            }
         }
     }
 
@@ -933,10 +1022,12 @@ impl InvokeUiSession for FlutterHandler {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn on_rgba(&self, display: usize, rgba: &mut scrap::ImageRgb) {
         let use_texture_render = self.use_texture_render.load(Ordering::Relaxed);
+        // 零拷贝帧没有 CPU 侧像素可退回软渲染；送不进纹理就丢这一帧
+        let hw_frame = rgba.hw_frame;
         let rendered = self.on_rgba_flutter_texture_render(use_texture_render, display, rgba);
         // 纹理渲染开着但这一帧没送进纹理（纹理未注册 / 尺寸不一致 / 插件符号缺失），
         // 退回软渲染，宁可多一次拷贝也不要黑屏。
-        if !use_texture_render || !rendered {
+        if !hw_frame && (!use_texture_render || !rendered) {
             #[cfg(target_os = "macos")]
             compact_rgba_for_soft_render(rgba);
             self.on_rgba_soft_render(display, rgba);
@@ -1309,16 +1400,32 @@ impl FlutterHandler {
         let mut rgba_write_lock = self.display_rgbas.write().unwrap();
         if let Some(rgba_data) = rgba_write_lock.get_mut(&display) {
             if rgba_data.valid {
-                return;
-            } else {
-                rgba_data.valid = true;
+                // Dart 侧还没把上一帧取走。正常情况下这个窗口只持续一帧，取走即复位。
+                // 但如果那边的异步解码卡住、或者 Rgba 事件丢了，valid 会一直挂着，
+                // 之后每一帧都在这里被丢掉——表现就是画面定格，用户点一下才恢复。
+                // 超过容忍时间就强行覆盖：宁可丢一帧，也不要画面僵死。
+                let stalled = rgba_data
+                    .valid_since
+                    .map(|t| t.elapsed())
+                    .unwrap_or_default();
+                if stalled < crate::client::RGBA_BUFFER_STALL_MAX {
+                    return;
+                }
+                log::warn!(
+                    "rgba buffer of display #{} not fetched in {:.1}s, overwrite it",
+                    display,
+                    stalled.as_secs_f32()
+                );
             }
+            rgba_data.valid = true;
+            rgba_data.valid_since = Some(std::time::Instant::now());
             // Return the rgba buffer to the video handler for reusing allocated rgba buffer.
             std::mem::swap::<Vec<u8>>(&mut rgba.raw, &mut rgba_data.data);
         } else {
             let mut rgba_data = RgbaData::default();
             std::mem::swap::<Vec<u8>>(&mut rgba.raw, &mut rgba_data.data);
             rgba_data.valid = true;
+            rgba_data.valid_since = Some(std::time::Instant::now());
             rgba_write_lock.insert(display, rgba_data);
         }
         drop(rgba_write_lock);
@@ -1340,6 +1447,12 @@ impl FlutterHandler {
                 stream.add(EventToUI::Rgba(display));
                 is_sent = true;
             }
+        }
+        if is_sent {
+            // 软渲染路径也要计入「真正送到 UI 的帧数」。以前只有纹理渲染会累加，
+            // 移动端日志里 show 永远是 0，`recv>0 show=0` 分不清是解码卡住还是
+            // UI 卡住——正是这次「画面定格」排查时最缺的那条信息。
+            crate::client::VIDEO_SHOWN_FRAMES.fetch_add(1, Ordering::Relaxed);
         }
         // We need `is_sent` here. Because we use texture render for multi-displays session.
         //

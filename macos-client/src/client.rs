@@ -103,8 +103,116 @@ mod audio_playback_recovery;
 #[path = "client/tests/audio_state_tests.rs"]
 mod audio_state_tests;
 pub mod file_trait;
+/// 手柄状态聚合：所有输入源共用的「整份快照」发送器（协议见 `GamepadEvent`）。
+pub mod pad_state;
 #[cfg(not(target_env = "ohos"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod gamepad;
+
+/// 移动端（Android / iOS）没有 gilrs 后端，事件由系统框架直接推上来：
+/// iOS 走 `GameController`（见 `Runner/AppDelegate.swift`），Dart 侧还有一块
+/// 屏幕虚拟手柄。这里只保存「当前会话 + 是否开启」，按键 / 轴交给
+/// [`pad_state`] 聚合成被控端认识的整份状态快照。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod gamepad {
+    #[cfg(feature = "flutter")]
+    pub type SessionID = crate::flutter_ffi::SessionID;
+    #[cfg(not(feature = "flutter"))]
+    pub type SessionID = String;
+
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    use crate::client::pad_state::{self, Input, PAD_PHYSICAL};
+    use crate::gamepad_ids::{axis, btn};
+
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+
+    lazy_static::lazy_static! {
+        static ref TARGET_SESSION_ID: Mutex<Option<SessionID>> = Mutex::new(None);
+    }
+
+    pub fn start_gamepad_capture() {
+        RUNNING.store(true, Ordering::SeqCst);
+    }
+
+    pub fn stop_gamepad_capture() {
+        RUNNING.store(false, Ordering::SeqCst);
+        if let Ok(mut target) = TARGET_SESSION_ID.lock() {
+            if let Some(id) = target.take() {
+                pad_state::reset(&id, PAD_PHYSICAL);
+                pad_state::forget_session(&id);
+            }
+        }
+    }
+
+    pub fn is_gamepad_capture_running() -> bool {
+        RUNNING.load(Ordering::SeqCst)
+    }
+
+    pub fn status_json() -> String {
+        "[]".to_owned()
+    }
+
+    pub fn set_gamepad_target_session(session_id: SessionID) {
+        if let Ok(mut target) = TARGET_SESSION_ID.lock() {
+            *target = Some(session_id);
+        }
+        start_gamepad_capture();
+    }
+
+    /// 直通开关关闭时丢弃事件，避免手柄在后台凭空按下远端按键。
+    fn dispatch(input: Input) -> bool {
+        if !RUNNING.load(Ordering::SeqCst) {
+            return false;
+        }
+        let target = TARGET_SESSION_ID
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        let Some(session_id) = target else {
+            return false;
+        };
+        pad_state::apply(&session_id, PAD_PHYSICAL, input)
+    }
+
+    /// 实体手柄按键（`index` 见 `crate::gamepad_ids::btn`）。
+    pub fn push_button(id: u32, index: u32, pressed: bool) -> bool {
+        if index as usize >= btn::COUNT {
+            return false;
+        }
+        // `id` 只用于日志：被控端（ViGEm / uinput）目前只回放一个手柄，
+        // 物理手柄统一占槽位 0，与鸿蒙版一致。
+        let _ = id;
+        dispatch(Input::button(index, pressed))
+    }
+
+    /// 实体手柄轴（`index` 见 `crate::gamepad_ids::axis`，摇杆 ±32767，扳机 0..=32767）。
+    pub fn push_axis(id: u32, index: u32, value: i32) -> bool {
+        if index as usize >= axis::COUNT {
+            return false;
+        }
+        let _ = id;
+        let value = if index == axis::LEFT_TRIGGER || index == axis::RIGHT_TRIGGER {
+            value.clamp(0, axis::TRIGGER_MAX)
+        } else {
+            value.clamp(-axis::TRIGGER_MAX, axis::TRIGGER_MAX)
+        };
+        dispatch(Input::axis(index, value))
+    }
+
+    /// 松开该手柄按下的所有键、摇杆回中、扳机归零（断连 / 关开关 / 切后台时用）。
+    pub fn push_reset(id: u32) {
+        let _ = id;
+        let target = TARGET_SESSION_ID
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(session_id) = target {
+            pad_state::reset(&session_id, PAD_PHYSICAL);
+        }
+    }
+}
 pub mod helper;
 pub mod io_loop;
 pub mod screenshot;
@@ -134,6 +242,30 @@ pub fn video_queue_soft_limit(decode_fps: Option<usize>) -> usize {
     };
     (fps / 3).clamp(VIDEO_QUEUE_SOFT_LIMIT, 24)
 }
+/// 丢帧后「等关键帧」期间，重新向被控端要关键帧的间隔。
+///
+/// 关键帧请求代价很大（被控端会把整条编码器推倒重建再预热），所以不能每帧都要；
+/// 但只请求一次也不行——那次请求可能正好落在被控端重建编码器 / 切分辨率的时间窗里
+/// 被丢掉，客户端就会一直跳过所有 P 帧干等。实测日志里出现过整整 66 秒画面定格，
+/// 直到对端自己吐出一个 IDR 才恢复。1 秒一次足够把「请求丢失」的影响压到 1 秒内，
+/// 又不至于形成重建风暴。
+pub const KEYFRAME_RETRY_INTERVAL: Duration = Duration::from_millis(1000);
+/// 「等关键帧」的兜底上限：超过这个时间还没等到，就不再干等，让解码器自己重新同步。
+///
+/// 硬件编码器默认 GOP 可以无限大，理论上等不到头；干等的结果就是画面永久定格。
+/// 到点后放开丢弃（解码器会吃到缺参考帧的 P 帧而报错复位），同时再要一次关键帧，
+/// 复位后的解码器正好接上对端随后发来的 IDR。
+pub const KEYFRAME_WAIT_MAX: Duration = Duration::from_secs(6);
+/// 软渲染缓冲区（供 Dart 取帧）被占用的最长容忍时间。
+///
+/// 软渲染是「一帧缓冲」：视频线程写进去、Dart 取走后才允许写下一帧。如果 Dart 那边
+/// 的异步解码卡住或者 Rgba 事件丢了，缓冲区会一直挂着 valid，之后每一帧都被跳过，
+/// 画面就此定格。超过这个时间就强行覆盖，宁可丢一帧也不要画面僵死。
+///
+/// 移动端（Android / iOS）只走软渲染，桌面端在纹理渲染失败时也会退回这里，所以
+/// 不加平台条件——否则 macOS 那份 `on_rgba_soft_render` 会引用不到这个常量。
+pub const RGBA_BUFFER_STALL_MAX: Duration = Duration::from_secs(2);
+
 /// 1 秒内客户端收到的视频帧数（io_loop 累加，视频线程按周期读取后清零）。
 ///
 /// 用来区分「被控端没发那么多帧」和「发了但客户端处理不过来」。
@@ -2721,6 +2853,12 @@ impl VideoHandler {
             } else {
                 ImageFormat::ARGB
             };
+        // KgdDesk: macOS 上解码器走不走「零拷贝纹理」在这里定：
+        // 纹理插件带零拷贝入口 + 正在用纹理渲染，两个条件都满足才打开。
+        #[cfg(all(target_os = "macos", feature = "flutter", feature = "hwcodec"))]
+        scrap::hwcodec::set_zerocopy_enabled(
+            crate::flutter::cv_pixbuf_available() && crate::ui_interface::use_texture_render(),
+        );
         VideoHandler {
             decoder: Decoder::new(format, luid),
             rgb: ImageRgb::new(rgba_format, crate::get_dst_align_rgba()),
@@ -2795,8 +2933,14 @@ impl VideoHandler {
         );
         #[cfg(target_os = "macos")]
         self.rgb.set_align(crate::get_dst_align_rgba());
+        #[cfg(target_os = "macos")]
+        self.rgb.clear_hw_pixbuf();
         let luid = Self::get_adapter_luid();
         let format = format.unwrap_or(self.decoder.format());
+        #[cfg(all(target_os = "macos", feature = "flutter", feature = "hwcodec"))]
+        scrap::hwcodec::set_zerocopy_enabled(
+            crate::flutter::cv_pixbuf_available() && crate::ui_interface::use_texture_render(),
+        );
         self.decoder = Decoder::new(format, luid);
         self.fail_counter = 0;
         self.first_frame = true;
@@ -4089,6 +4233,8 @@ pub fn start_video_thread<F, T>(
         let mut skip_beginning = 0;
         #[cfg(feature = "hwcodec")]
         let mut last_perf_log = std::time::Instant::now();
+        // 进入「等关键帧」状态的时刻，用于兜底超时。
+        let mut discard_since: Option<std::time::Instant> = None;
         loop {
             if let Ok(data) = video_receiver.recv() {
                 match data {
@@ -4096,17 +4242,36 @@ pub fn start_video_thread<F, T>(
                         let vf = match data {
                             MediaData::VideoFrame(vf) => {
                                 *discard_queue.write().unwrap() = false;
+                                discard_since = None;
                                 *vf
                             }
                             MediaData::VideoQueue => {
-                                if let Some(vf) = video_queue.read().unwrap().pop() {
-                                    if discard_queue.read().unwrap().clone() {
+                                let Some(vf) = video_queue.read().unwrap().pop() else {
+                                    continue;
+                                };
+                                if discard_queue.read().unwrap().clone() {
+                                    let since = *discard_since.get_or_insert_with(|| {
+                                        std::time::Instant::now()
+                                    });
+                                    // 丢帧之后必须等关键帧，否则解出来是花屏 / 发紫。
+                                    // 但不能无限等：硬件编码器的 GOP 可以无限大，
+                                    // 请求又被丢掉的话画面就永久定格了（实测卡过 66 秒）。
+                                    if since.elapsed() < crate::client::KEYFRAME_WAIT_MAX {
                                         continue;
                                     }
-                                    vf
+                                    log::warn!(
+                                        "no key frame for {:.1}s, stop discarding and let the decoder resync",
+                                        since.elapsed().as_secs_f32()
+                                    );
+                                    *discard_queue.write().unwrap() = false;
+                                    discard_since = None;
+                                    // 接下来解到的 P 帧缺参考帧，解码器会报错并复位；
+                                    // 顺手再要一次关键帧，复位后的解码器正好接上它。
+                                    session.refresh_video(vf.display as _);
                                 } else {
-                                    continue;
+                                    discard_since = None;
                                 }
+                                vf
                             }
                             _ => {
                                 // unreachable!();

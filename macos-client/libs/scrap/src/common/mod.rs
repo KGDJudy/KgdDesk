@@ -71,13 +71,39 @@ pub enum ImageFormat {
 }
 
 #[repr(C)]
-#[derive(Clone)]
 pub struct ImageRgb {
     pub raw: Vec<u8>,
     pub w: usize,
     pub h: usize,
     pub fmt: ImageFormat,
     pub align: usize,
+    /// KgdDesk: 零拷贝帧（VideoToolbox 解出的 CVPixelBufferRef，已 retain）。
+    /// 0 表示普通的内存帧；上层纹理消费后置 0，所有权随之交给纹理。
+    pub hw_pixbuf: usize,
+    /// 这一帧是不是零拷贝帧（消费后 hw_pixbuf 会清零，靠它区分
+    /// 「零拷贝且已被纹理吃掉」与「普通内存帧」）。
+    pub hw_frame: bool,
+}
+
+impl Clone for ImageRgb {
+    fn clone(&self) -> Self {
+        // 像素缓冲指针不随克隆复制，避免双释放
+        Self {
+            raw: self.raw.clone(),
+            w: self.w,
+            h: self.h,
+            fmt: self.fmt,
+            align: self.align,
+            hw_pixbuf: 0,
+            hw_frame: self.hw_frame,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    #[link_name = "CVPixelBufferRelease"]
+    pub fn kgd_cv_pixel_buffer_release(pixbuf: *mut c_void);
 }
 
 impl ImageRgb {
@@ -88,7 +114,28 @@ impl ImageRgb {
             h: 0,
             fmt,
             align,
+            hw_pixbuf: 0,
+            hw_frame: false,
         }
+    }
+
+    /// 记录一帧零拷贝像素缓冲（独占所有权）。上一帧没被取走的这里顺手释放。
+    pub fn set_hw_pixbuf(&mut self, pixbuf: usize) {
+        if self.hw_pixbuf != 0 {
+            self.clear_hw_pixbuf();
+        }
+        self.hw_pixbuf = pixbuf;
+        self.hw_frame = pixbuf != 0;
+    }
+
+    /// 释放尚未交给纹理的零拷贝缓冲，并标记本帧不再是零拷贝帧
+    pub fn clear_hw_pixbuf(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.hw_pixbuf != 0 {
+            unsafe { kgd_cv_pixel_buffer_release(self.hw_pixbuf as _) };
+        }
+        self.hw_pixbuf = 0;
+        self.hw_frame = false;
     }
 
     #[inline]

@@ -3905,7 +3905,6 @@ checksum = "9a3a5bfb195931eeb336b2a7b4d761daec841b97f947d34394601737a7bba5e4"
 [[package]]
 name = "hwcodec"
 version = "0.8.0"
-source = "git+https://github.com/rustdesk-org/hwcodec#ec38ebaf2454269d4c5668a57e3813c6e5541be7"
 dependencies = [
  "bindgen 0.59.2",
  "cc",
@@ -4401,8 +4400,6 @@ dependencies = [
 [[package]]
 name = "libc"
 version = "0.2.191"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libdbus-sys"
@@ -7134,7 +7131,7 @@ dependencies = [
 
 [[package]]
 name = "rustdesk"
-version = "2.0.4"
+version = "2.0.5"
 dependencies = [
  "android-wakelock",
  "android_logger",

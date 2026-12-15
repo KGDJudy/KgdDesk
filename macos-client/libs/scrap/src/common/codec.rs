@@ -991,13 +991,18 @@ impl Decoder {
 pub fn enable_hwcodec_option() -> bool {
     use base::config::keys::OPTION_ENABLE_HWCODEC;
 
-    if !cfg!(target_os = "ios") {
-        return option2bool(
-            OPTION_ENABLE_HWCODEC,
-            &Config::get_option(OPTION_ENABLE_HWCODEC),
-        );
+    if cfg!(target_os = "ios") {
+        // KgdDesk：iPadOS 上以前这里直接返回 false，等于把 VideoToolbox 整个关掉，
+        // 所有 HEVC/H.264 都落到 libavcodec 软解（日志里 `cap=` 只有 90 上下、
+        // `hwram frame: pixfmt AV_PIX_FMT_YUV420P`）。iPad 只做客户端、只用解码，
+        // 硬解纯省电省 CPU，没有理由关。真正的可用性由 `HwRamDecoder::new`
+        // 兜底（VT 建不起来就退回软解），所以这里恒为 true。
+        return true;
     }
-    false
+    option2bool(
+        OPTION_ENABLE_HWCODEC,
+        &Config::get_option(OPTION_ENABLE_HWCODEC),
+    )
 }
 #[cfg(feature = "vram")]
 pub fn enable_vram_option(encode: bool) -> bool {

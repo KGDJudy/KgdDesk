@@ -16,7 +16,7 @@
 #   ./build_kgddesk.sh --no-bump  编译但沿用当前版本号（调试用）
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="/Volumes/Mac Data/编译/rustdesk"
 APP_NAME="KgdDesk"
 DIST="$ROOT/dist"
 VERSION_FILE="$ROOT/VERSION"
@@ -71,11 +71,12 @@ fi
 
 echo "==> 版本: ${VERSION}（Cargo ${SEMVER}，编译号 ${BUILD_NUMBER}）"
 
-export PATH="$HOME/.cargo/bin:$HOME/tools/flutter/bin:$HOME/tools/ruby/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="/Users/wujiaquan/.cargo/bin:/Users/wujiaquan/tools/flutter/bin:$HOME/tools/ruby/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export HOME="${HOME:-/Users/wujiaquan}"
 export TMPDIR=/tmp/kgdtmp
 export VCPKG_ROOT="$ROOT/vcpkg"
 export VCPKG_DEFAULT_TRIPLET=x64-osx
-export SODIUM_LIB_DIR="${SODIUM_LIB_DIR:-$HOME/kgd-deps/sodium/lib}"
+export SODIUM_LIB_DIR="$HOME/kgd-deps/sodium/lib"
 export MACOSX_DEPLOYMENT_TARGET=10.14
 export DYLD_FALLBACK_LIBRARY_PATH="/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib"
 

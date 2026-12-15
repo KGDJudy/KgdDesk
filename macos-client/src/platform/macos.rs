@@ -244,7 +244,7 @@ pub fn install_service() -> bool {
 }
 
 /// 当前正在运行的 app bundle 路径，例如
-/// `/Applications/KgdDesk.app`。
+/// `/Users/wujiaquan/Applications/KgdDesk.app`。
 fn current_app_bundle() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     // .../KgdDesk.app/Contents/MacOS/KgdDesk

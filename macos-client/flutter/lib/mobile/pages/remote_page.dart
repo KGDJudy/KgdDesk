@@ -25,6 +25,7 @@ import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
+import '../widgets/kgd_game_mode.dart';
 
 final initText = '1' * 1024;
 
@@ -123,6 +124,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
+    kgdRestoreGamepadState();
     gFFI.start(
       widget.id,
       loginMethod: widget.loginMethod,
@@ -151,6 +153,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       if (gFFI.recordingModel.start) {
         showToast(translate('Automatically record outgoing sessions'));
       }
+      // 游戏模式里的手柄要等会话真正确立后再接管：屏幕虚拟手柄没有会话也能画，
+      // 但物理手柄直通要把当前会话交给 Rust，太早调用会找不到 session。
+      kgdInitGamepadChannel();
+      if (kgdPhysicalGamepadOn.value) {
+        bind.sessionStartGamepadCapture(sessionId: gFFI.sessionId);
+      }
+      kgdApplySavedQuality(gFFI, gFFI.sessionId);
       _disableAndroidSoftKeyboard(
           isKeyboardVisible: keyboardVisibilityController.isVisible);
       // Seed shortcut action callbacks once the session is ready, so that
@@ -188,6 +197,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    // 手柄要先松键再断会话：顺序反了的话远端会停在「一直按着」。
+    await kgdReleaseGamepad(sessionId);
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -774,6 +785,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ffi: gFFI,
             ));
           }
+          // 屏幕虚拟手柄盖在画面上：只有按键/摇杆自己的范围吃触摸，其余位置
+          // 仍然穿透给远控的触摸手势。
+          paints.add(Obx(() => kgdGamepadEnabled.value
+              ? Positioned.fill(
+                  child: KgdVirtualGamepad(sessionId: gFFI.sessionId))
+              : const SizedBox.shrink()));
           return paints;
         }()));
   }
@@ -833,36 +850,58 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final y = size.height;
     final mobileActionMenus = _getMobileActionMenus();
     final menus = toolbarControls(context, id, gFFI);
+      // KgdDesk 增强项：游戏模式 / 帧率 / 码率 / 虚拟显示器当远端屏。
+      // 虚拟显示器那项始终显示，非 Windows 被控端点了会提示原因——藏起来更容易
+      // 被当成「功能没做」。
+      final virtualDisplayOn = kgdVirtualDisplayInUse(gFFI, widget.id);
+      final kgdMenus = <TTextMenu>[
+        TTextMenu(
+          child: const Text('游戏模式'),
+          onPressed: () => kgdShowGameModeDialog(gFFI, widget.id),
+        ),
+        TTextMenu(
+          child: const Text('帧率'),
+          onPressed: () => kgdShowFpsDialog(gFFI, widget.id),
+        ),
+        TTextMenu(
+          child: const Text('码率'),
+          onPressed: () => kgdShowBitrateDialog(gFFI, widget.id),
+        ),
+        TTextMenu(
+          child: Text('以虚拟显示器当远端屏（${virtualDisplayOn ? '已开启' : '已关闭'}）'),
+          onPressed: () => kgdToggleVirtualDisplayAsRemote(
+              gFFI, widget.id, !virtualDisplayOn),
+        ),
+      ];
 
-    final List<PopupMenuEntry<int>> more = [
-      ...mobileActionMenus
-          .asMap()
-          .entries
-          .map((e) =>
-              PopupMenuItem<int>(child: e.value.getChild(), value: e.key))
-          .toList(),
-      if (mobileActionMenus.isNotEmpty) PopupMenuDivider(),
-      ...menus
-          .asMap()
-          .entries
-          .map((e) => PopupMenuItem<int>(
-              child: e.value.getChild(),
-              value: e.key + mobileActionMenus.length))
-          .toList(),
+    // 三组菜单统一编号，避免再用「长度相加」算偏移。
+    final groups = <List<TTextMenu>>[
+      mobileActionMenus,
+      kgdMenus,
+      menus,
     ];
+    final actions = <VoidCallback?>[];
+    final entries = <PopupMenuEntry<int>>[];
+    var index = 0;
+    for (var g = 0; g < groups.length; g++) {
+      if (groups[g].isEmpty) continue;
+      if (entries.isNotEmpty) entries.add(const PopupMenuDivider());
+      for (final menu in groups[g]) {
+        entries.add(PopupMenuItem<int>(child: menu.getChild(), value: index));
+        actions.add(menu.onPressed);
+        index++;
+      }
+    }
+
     () async {
-      var index = await showMenu(
+      var selected = await showMenu(
         context: context,
         position: RelativeRect.fromLTRB(x, y, x, y),
-        items: more,
+        items: entries,
         elevation: 8,
       );
-      if (index != null) {
-        if (index < mobileActionMenus.length) {
-          mobileActionMenus[index].onPressed?.call();
-        } else if (index < mobileActionMenus.length + more.length) {
-          menus[index - mobileActionMenus.length].onPressed?.call();
-        }
+      if (selected != null && selected < actions.length) {
+        actions[selected]?.call();
       }
     }();
   }

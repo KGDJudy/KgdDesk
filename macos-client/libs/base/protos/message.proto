@@ -194,30 +194,28 @@ message PointerDeviceEvent {
   repeated ControlKey modifiers = 2;
 }
 
-// A single gamepad/controller input event, forwarded verbatim from the
-// controlling side's physical device to the controlled side. No key mapping
-// is applied: button indices and axis indices use the sender's layout, which
-// the receiver replays through its virtual controller as-is.
+// Raw gamepad state, forwarded verbatim to the controlled side.
+//
+// KgdDesk 的 iPad / 鸿蒙 / Windows 三端必须逐字段一致，否则被控端解析不出来
+// （字段号相同但类型不同时 protobuf 会静默丢弃该字段，表现就是「手柄没反应」）。
+// 这里与 `KgdDesk-Kaihong/entry/src/main/rust/vendor/hbb_common/protos/message.proto`
+// 完全对齐：发的是整份状态快照，不是增量事件。
 message GamepadEvent {
-  // The gamepad id as reported by the source device (0-based).
-  uint32 id = 1;
-  oneof union {
-    // A button state change. `pressed` is true on press, false on release.
-    ButtonState button = 2;
-    // An axis value change. `value` is normalized to [-32768, 32767] with
-    // the signed range matching the standard 16-bit gamepad axis convention.
-    AxisState axis = 3;
-  }
-}
-
-message ButtonState {
-  uint32 index = 1;
-  bool pressed = 2;
-}
-
-message AxisState {
-  uint32 index = 1;
-  sint32 value = 2;
+  // 手柄槽位：0 = 实体手柄，1 = 屏幕虚拟手柄（与鸿蒙版一致）。
+  int32 pad = 1;
+  // XInput button bitmask: DPAD_UP=1, DPAD_DOWN=2, DPAD_LEFT=4, DPAD_RIGHT=8,
+  // START=16, BACK=32, LEFT_THUMB=64, RIGHT_THUMB=128, LEFT_SHOULDER=256,
+  // RIGHT_SHOULDER=512, GUIDE=1024, A=4096, B=8192, X=16384, Y=32768.
+  uint32 buttons = 2;
+  // Thumbsticks in signed 16-bit wire units; 0 is centred.
+  sint32 left_x = 3;
+  sint32 left_y = 4;
+  sint32 right_x = 5;
+  sint32 right_y = 6;
+  // Analog triggers, 0 released .. 255 fully pressed.
+  uint32 left_trigger = 7;
+  uint32 right_trigger = 8;
+  bool connected = 9;
 }
 
 message MouseEvent {

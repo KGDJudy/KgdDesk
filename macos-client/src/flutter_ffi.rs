@@ -73,8 +73,15 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
     }
     #[cfg(target_os = "ios")]
     {
-        use hbb_common::env_logger::*;
-        init_from_env(Env::default().filter_or(DEFAULT_FILTER_ENV, "debug"));
+        // 全进程只能设置一次全局 logger。这里原来走 `env_logger::init_from_env`，而
+        // env_logger 的 init 是 `try_init().expect("Unable to install global logger")`，
+        // 一旦启动早期已经有人设置过 logger，这里就 panic；release 又是 panic=abort，
+        // 于是进程直接退出，表现为「点开即退」且留不下任何日志。
+        //
+        // 改成唯一的 flexi_logger 文件日志：写到 Documents/logs，设置页的日志开关与
+        // 导出功能都依赖它。APP_DIR 由前面的 main_get_data_dir_ios 设好，路径可解析。
+        hbb_common::init_log(false, "flutter_ffi");
+        crate::log_export::apply_stored_logging_option();
         crate::common::test_nat_type();
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -482,8 +489,15 @@ pub fn session_get_image_quality(session_id: SessionID) -> Option<String> {
 }
 
 pub fn session_set_image_quality(session_id: SessionID, value: String) {
+    log::info!("flutter: set image quality preset -> {}", value);
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.save_image_quality(value);
+    } else {
+        log::warn!(
+            "flutter: set image quality {} but session {:?} not found",
+            value,
+            session_id
+        );
     }
 }
 
@@ -577,8 +591,21 @@ pub fn session_is_keyboard_mode_supported(session_id: SessionID, mode: String) -
 }
 
 pub fn session_set_custom_image_quality(session_id: SessionID, value: i32) {
+    // 留痕：码率菜单改完到底有没有下发，日志里必须能看见。
+    // `value` 是协议里的百分比，被控端换算成「基准码率 × value/50」。
+    log::info!(
+        "flutter: set custom image quality -> percent {} (ratio {:.2})",
+        value,
+        value as f32 / 50.0
+    );
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.save_custom_image_quality(value);
+    } else {
+        log::warn!(
+            "flutter: set custom image quality {} but session {:?} not found",
+            value,
+            session_id
+        );
     }
 }
 
@@ -1010,6 +1037,46 @@ pub fn main_gamepad_status() -> String {
     #[cfg(target_env = "ohos")]
     return "{\"available\":false}".to_owned();
 }
+
+// ---------------------------------------------------------------------------
+// 屏幕虚拟手柄 / iOS 实体手柄
+//
+// 远控协议里手柄是 `Message.gamepad_event`（见 `crate::gamepad_ids`）。桌面端由
+// gilrs 采集，移动端没有 gilrs，所以事件分别来自：
+//   * Flutter 画在屏幕上的虚拟手柄 → 下面三个 session_gamepad_* 函数
+//   * iOS `GameController` 框架 → `kgd_gamepad_*`（见 AppDelegate.swift）
+// 两条路最终都落到同一个 `msg.set_gamepad_event(...)`，被控端按同一张表回放。
+// ---------------------------------------------------------------------------
+
+/// 屏幕虚拟手柄按键：`id` 是手柄槽位（屏幕手柄 = 1，实体手柄 = 0，与鸿蒙版
+/// 一致），`index` 取 `crate::gamepad_ids::btn` 里的常量。
+///
+/// 真正的发送在 `crate::client::pad_state`：它把逐键/逐轴输入整理成整份状态
+/// 快照（Windows KgdDesk 只认快照，增量事件会被静默丢弃）。
+pub fn session_gamepad_button(session_id: SessionID, id: u32, index: u32, pressed: bool) {
+    crate::client::pad_state::apply(&session_id, id, crate::client::pad_state::Input::button(index, pressed));
+}
+
+/// 虚拟手柄摇杆/扳机：摇杆值域 -32767..=32767，扳机 0..=32767。
+pub fn session_gamepad_axis(session_id: SessionID, id: u32, index: u32, value: i32) {
+    use crate::gamepad_ids::axis;
+    let value = if index == axis::LEFT_TRIGGER || index == axis::RIGHT_TRIGGER {
+        value.clamp(0, axis::TRIGGER_MAX)
+    } else {
+        value.clamp(-axis::TRIGGER_MAX, axis::TRIGGER_MAX)
+    };
+    crate::client::pad_state::apply(&session_id, id, crate::client::pad_state::Input::axis(index, value));
+}
+
+/// 松开该手柄所有按键、摇杆回中、扳机归零，并告诉被控端该槽位已断开。
+/// 会话结束或关闭手柄时调用，否则远端会停在一个「一直按着」的状态。
+pub fn session_gamepad_reset(session_id: SessionID, id: u32) {
+    crate::client::pad_state::reset(&session_id, id);
+}
+
+/// 实体手柄（iOS `GameController`）的 C 入口在 `src/ffi_gamepad_ios.rs`：
+/// 那些函数是给 Swift 直接按符号名调用的，不参与 Flutter 绑定生成。
+
 
 pub fn session_set_size(session_id: SessionID, display: usize, width: usize, height: usize) {
     super::flutter::session_set_size(session_id, display, width, height)
@@ -2244,6 +2311,11 @@ pub fn main_get_data_dir_ios(app_dir: String) -> SyncReturn<String> {
             log::warn!("Failed to create data dir {}", e);
         }
     }
+    // 注意：这里刻意不初始化文件日志。
+    // 本工程 release 配置是 `panic = "abort"`，而这个函数是启动时第一个被 Dart 同步
+    // 调用的 FFI，一旦这里 panic，进程直接退出，Dart 的 try/catch 拦不住，表现就是
+    // 「点开即退」且任何日志都留不下来。为了保证启动关键路径尽可能干净，文件日志的
+    // 初始化暂时从这一步移走，待确认基础启动稳定后再单独加回。
     SyncReturn(data_dir.to_string_lossy().to_string())
 }
 
@@ -2485,7 +2557,7 @@ pub fn main_install_service() -> String {
 
 /// 一键导出日志（自动脱敏），返回生成文件的绝对路径；失败返回 `ERR|原因`。
 pub fn main_export_logs() -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         match crate::log_export::export_logs() {
             Ok(path) => path,
@@ -2495,7 +2567,7 @@ pub fn main_export_logs() -> String {
             }
         }
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         "ERR|not supported on this platform".to_owned()
     }
@@ -2503,11 +2575,11 @@ pub fn main_export_logs() -> String {
 
 /// 设置页「日志开关」：打开/关闭日志记录，返回开关之后的状态。
 pub fn main_set_logging_enabled(enabled: bool) -> SyncReturn<bool> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         SyncReturn(crate::log_export::set_logging_enabled(enabled))
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         let _ = enabled;
         SyncReturn(true)
@@ -2516,11 +2588,11 @@ pub fn main_set_logging_enabled(enabled: bool) -> SyncReturn<bool> {
 
 /// 当前日志记录是否打开。
 pub fn main_is_logging_enabled() -> SyncReturn<bool> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         SyncReturn(crate::log_export::is_logging_enabled())
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         SyncReturn(true)
     }
@@ -2528,7 +2600,7 @@ pub fn main_is_logging_enabled() -> SyncReturn<bool> {
 
 /// 清除历史日志（保留正在写入的当前日志），返回 `OK|...` 或 `ERR|原因`。
 pub fn main_clear_history_logs() -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         match crate::log_export::clear_history_logs() {
             Ok(msg) => format!("OK|{}", msg),
@@ -2538,7 +2610,7 @@ pub fn main_clear_history_logs() -> String {
             }
         }
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         "ERR|not supported on this platform".to_owned()
     }

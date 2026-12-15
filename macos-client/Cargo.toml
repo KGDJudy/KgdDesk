@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk"
-version = "2.0.4"
+version = "2.0.5"
 authors = ["rustdesk <info@rustdesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -249,6 +249,10 @@ exclude = ["vdi/host"]
 # This allows building and running on systems without libxdo installed (e.g., Wayland-only)
 [patch.crates-io]
 libxdo-sys = { path = "libs/libxdo-sys-stub" }
+# iOS 构建：上游 libc 只在 macos 下导出 sockaddr_ctl / RTM_IFINFO2 / SYSPROTO_*，
+# 而 webrtc 依赖的 nix 与 sysinfo 会在所有 apple 目标上引用它们；
+# vendor 一份 libc 0.2.191，把这几处 cfg 放宽到 ios，macOS 行为不变。
+libc = { path = "vendor/libc" }
 # Upstream reserves a frame's whole declared length as soon as its header is in, so a header alone
 # buys an allocation the size it names, bounded only by max_frame_size. This fork grows the read
 # buffer one read_buffer_size chunk at a time as the bytes actually arrive. Patched rather than
@@ -337,5 +341,10 @@ arboard = { path = "libs/arboard-stub" }
 # rdev 上游在 linux 上强依赖 x11（build.rs 需要 X11 头/库），OHOS 一个都没有。
 # 本地 vendor 一份并加了 `target_env = "ohos"` 后端（注入走 multimodalinput NDK，
 # 键码换鸿蒙 keycode 表），其余平台行为与上游完全一致。
+# KgdDesk: 本地 hwcodec（在上游 ec38eba 基础上加了 VideoToolbox 零拷贝解码：
+# 解码帧不搬回内存，直接把 CVPixelBuffer 交给 Flutter 纹理，详见 libs/scrap/src/common/hwcodec.rs）
+[patch."https://github.com/rustdesk-org/hwcodec"]
+hwcodec = { path = "libs/hwcodec" }
+
 [patch."https://github.com/rustdesk-org/rdev"]
 rdev = { path = "libs/rdev" }

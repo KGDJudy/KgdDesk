@@ -377,6 +377,32 @@ impl HwRamEncoder {
     }
 }
 
+/// 硬件解码器在本机建过一次就失败过（例如 VideoToolbox 被系统拒绝）。
+///
+/// 一帧都还没解就往 VT 上撞的代价是一次 `av_hwdevice_ctx_create` + `avcodec_open2`，
+/// 连不上还会让这条 display 黑屏，所以失败一次之后就固定走软解，只在日志里留一条 warn。
+static HWDECODE_UNSUPPORTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// KgdDesk: macOS 上的 VideoToolbox 零拷贝纹理通路总闸。
+///
+/// 打开后 `HwRamDecoder` 创建时会让 ffmpeg 保留 GPU 上的 CVPixelBuffer
+/// （不做 `av_hwframe_transfer_data`），解码耗时从 ~16ms/帧 降到 ~5ms/帧；
+/// 像素缓冲直接交给 Flutter 纹理在 GPU 上转 BGRA。插件符号不存在、
+/// 或者在用软渲染时保持关闭，走原来的「GPU→内存→libyuv→内存」路径。
+static ZERO_COPY_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[inline]
+pub fn set_zerocopy_enabled(enabled: bool) {
+    ZERO_COPY_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[inline]
+pub fn zerocopy_enabled() -> bool {
+    cfg!(target_os = "macos") && ZERO_COPY_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct HwRamDecoder {
     decoder: Decoder,
     pub info: CodecInfo,
@@ -399,6 +425,9 @@ impl HwRamDecoder {
             }
             _ => {}
         }
+        if HWDECODE_UNSUPPORTED.load(std::sync::atomic::Ordering::Relaxed) {
+            return info;
+        }
         if enable_hwcodec_option() {
             let best = CodecInfo::prioritized(HwCodecConfig::get().ram_decode);
             match format {
@@ -418,22 +447,68 @@ impl HwRamDecoder {
         info
     }
 
+    fn open(info: CodecInfo, format: CodecFormat) -> ResultType<Self> {
+        let hardware = info.hwdevice != hwcodec::ffmpeg::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE;
+        let (name, device) = (info.name.clone(), info.hwdevice.clone());
+        let zero_copy = hardware && zerocopy_enabled();
+        let ctx = DecodeContext {
+            name: info.name.clone(),
+            device_type: info.hwdevice.clone(),
+            thread_count: crate::codec::decoder_thread_num(16) as _,
+            zero_copy,
+        };
+        match Decoder::new(ctx) {
+            Ok(decoder) => {
+                log::info!(
+                    "decoder ready: {} codec={:?} device={:?} ({}{})",
+                    name,
+                    format,
+                    device,
+                    if hardware {
+                        "硬件解码"
+                    } else {
+                        "软件解码"
+                    },
+                    if zero_copy { "，零拷贝纹理" } else { "" }
+                );
+                Ok(HwRamDecoder { decoder, info })
+            }
+            Err(_) => Err(anyhow!(format!("Failed to create {:?} decoder", format))),
+        }
+    }
+
     pub fn new(format: CodecFormat) -> ResultType<Self> {
         let info = HwRamDecoder::try_get(format);
         log::info!("try create {info:?} ram decoder");
         let Some(info) = info else {
             bail!("unsupported format: {:?}", format);
         };
-        let ctx = DecodeContext {
-            name: info.name.clone(),
-            device_type: info.hwdevice.clone(),
-            thread_count: crate::codec::decoder_thread_num(16) as _,
-        };
-        match Decoder::new(ctx) {
-            Ok(decoder) => Ok(HwRamDecoder { decoder, info }),
-            Err(_) => {
+        let hardware = info.hwdevice != hwcodec::ffmpeg::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE;
+        match Self::open(info.clone(), format) {
+            Ok(decoder) => Ok(decoder),
+            Err(e) => {
+                if hardware {
+                    // 硬件解码上下文建不起来（系统版本太低、越狱环境、VT 被限流等）。
+                    // 如果不兜底，这条 display 会一直黑屏——宁可软解。
+                    // 记下这次失败，避免每个 display / 每次重连都去撞一次 VT。
+                    log::warn!(
+                        "hardware decoder {:?} ({:?}) unavailable: {}, falling back to software",
+                        info.name,
+                        info.hwdevice,
+                        e
+                    );
+                    HWDECODE_UNSUPPORTED.store(true, std::sync::atomic::Ordering::Relaxed);
+                    let soft = match format {
+                        CodecFormat::H264 => CodecInfo::soft().h264,
+                        CodecFormat::H265 => CodecInfo::soft().h265,
+                        _ => None,
+                    };
+                    if let Some(soft) = soft {
+                        return Self::open(soft, format);
+                    }
+                }
                 HwCodecConfig::clear(false, false);
-                Err(anyhow!(format!("Failed to create decoder")))
+                Err(e)
             }
         }
     }
@@ -465,7 +540,21 @@ impl HwRamDecoderImage<'_> {
                 self.frame.height
             );
         }
+        // 零拷贝帧：解码器把 CVPixelBuffer 直接带了出来，这里不做任何像素搬运，
+        // 只把指针挂到 ImageRgb 上，由 Flutter 纹理在 GPU 上转 BGRA。
+        let pb = self.frame.take_cv_pixbuf();
+        if pb != 0 {
+            rgb.w = self.frame.width as _;
+            rgb.h = self.frame.height as _;
+            rgb.set_hw_pixbuf(pb);
+            perf::set_convert(0);
+            return Ok(());
+        }
         let start = std::time::Instant::now();
+        // 普通内存帧：清掉上一帧可能残留的零拷贝标记，避免上层误判
+        if rgb.hw_frame || rgb.hw_pixbuf != 0 {
+            rgb.clear_hw_pixbuf();
+        }
         let ret = self.to_fmt_inner(rgb, i420);
         perf::set_convert(start.elapsed().as_micros() as _);
         ret
@@ -544,6 +633,10 @@ impl HwRamDecoderImage<'_> {
                         height,
                     ));
                 }
+            }
+            // 零拷贝帧在 to_fmt 里已经提前返回，不走 libyuv；这里只是兜底
+            AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX => {
+                bail!("videotoolbox frame without zero-copy handoff");
             }
             AVPixelFormat::AV_PIX_FMT_YUV420P => {
                 let f = match rgb.fmt() {
@@ -723,7 +816,35 @@ impl HwCodecConfig {
         }
         #[cfg(target_os = "ios")]
         {
-            HwCodecConfig::default()
+            // KgdDesk：iPadOS 以前这里返回 `default()`，也就是 `ram_decode` 为空，
+            // `HwRamDecoder::try_get` 只能拿到 `CodecInfo::soft()`（name=hevc/h264，
+            // hwdevice=NONE），于是永远软解。现在直接把 VideoToolbox 报上去——
+            // iOS 上每台设备都有硬件 HEVC/H.264 解码器（A 系列与 M 系列均支持）。
+            //
+            // 不去调 `Decoder::available_decoders()` 做探测：那个函数只枚举
+            // linux/windows/macos，iOS 上是空的，而且探测本身要解一段 720p 测试流，
+            // 放在连接路径上会拖慢首帧。真不可用时由 `HwRamDecoder::new` 退回软解。
+            use hwcodec::ffmpeg::AVHWDeviceType;
+            HwCodecConfig {
+                ram_decode: vec![
+                    CodecInfo {
+                        name: "h264".to_owned(),
+                        mc_name: None,
+                        format: DataFormat::H264,
+                        // Priority::Best == 0
+                        priority: 0,
+                        hwdevice: AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+                    },
+                    CodecInfo {
+                        name: "hevc".to_owned(),
+                        mc_name: None,
+                        format: DataFormat::H265,
+                        priority: 0,
+                        hwdevice: AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+                    },
+                ],
+                ..Default::default()
+            }
         }
     }
 
