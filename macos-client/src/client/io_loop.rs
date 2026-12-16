@@ -1566,7 +1566,19 @@ impl<T: InvokeUiSession> Remote<T> {
     /// +150kbps，还要求画面在动）——一次偶发积压就能让局域网画面长时间停在
     /// 「100kB/s 糊图」。被控端收到 image_quality 会立刻把码率比例复位到该档位，
     /// 所以这里在「队列空」的干净状态下补发一次，把恢复时间从几十秒缩到 1 秒。
-    async fn reassert_image_quality_if_needed(&mut self, peer: &mut Stream, speed_kbps: f32) {
+    async fn reassert_image_quality_if_needed(
+        &mut self,
+        peer: &mut Stream,
+        speed_kbps: f32,
+        active_fps: i32,
+    ) {
+        // 静止画面时编码器几乎不发帧（speed 0~30kB/s、帧率 1~2/s），这是正常的，
+        // 不能当成「码率被 ABR 砍了」反复重发画质；旧版日志里每 8 秒刷一次
+        // `re-asserted: speed 0 kB/s` 就是误判，还可能打扰被控端编码参数。
+        if active_fps < 5 || speed_kbps < 80.0 {
+            self.quality_low_ticks = 0;
+            return;
+        }
         // 队列里压着帧说明本地处理不过来（或链路真的拥塞），这时不要顶 ABR。
         let max_q = self
             .video_threads
@@ -1624,14 +1636,10 @@ impl<T: InvokeUiSession> Remote<T> {
     /// 当前画质档位 + 被控端分辨率 + 编码格式下，编码器应有的目标码率（kbps）。
     /// 与 `libs/scrap/src/common/hwcodec.rs` 的 bitrate 公式保持一致。
     fn expected_video_kbps(&self) -> Option<f32> {
-        {
+        let custom_kbps = {
             let lc = self.handler.lc.read().unwrap();
-            let kbps = lc.custom_bitrate_kbps();
-            if kbps > 0 {
-                // 自定义固定码率：直接以用户设定值为目标（新版被控端按绝对码率编码）。
-                return Some(kbps as f32);
-            }
-        }
+            lc.custom_bitrate_kbps()
+        };
         let h264 = matches!(self.video_format, CodecFormat::H264);
         let h265 = matches!(self.video_format, CodecFormat::H265);
         if !h264 && !h265 {
@@ -1656,21 +1664,31 @@ impl<T: InvokeUiSession> Remote<T> {
             };
             (disp.width as u32, disp.height as u32, ratio)
         };
-        let base = scrap::codec::base_bitrate(w, h) as f32 * ratio;
-        let threshold = 2000.0;
-        let decay = 0.001;
-        let factor = if h264 {
-            if base > threshold {
-                1.0 + 1.0 / (1.0 + (base - threshold) * decay)
+        let effective = |ratio: f32| -> f32 {
+            let base = scrap::codec::base_bitrate(w, h) as f32 * ratio;
+            let threshold = 2000.0;
+            let decay = 0.001;
+            let factor = if h264 {
+                if base > threshold {
+                    1.0 + 1.0 / (1.0 + (base - threshold) * decay)
+                } else {
+                    2.0
+                }
+            } else if base > threshold {
+                1.0 + 0.5 / (1.0 + (base - threshold) * decay)
             } else {
-                2.0
-            }
-        } else if base > threshold {
-            1.0 + 0.5 / (1.0 + (base - threshold) * decay)
-        } else {
-            1.5
+                1.5
+            };
+            base * factor
         };
-        Some(base * factor)
+        if custom_kbps > 0 {
+            // 自定义固定码率：新版被控端按绝对码率编码；旧版被控端只按
+            // `approx_bitrate_quality` 的等效画质比例（上限 2.5×）走，所以期望值
+            // 也取两者较小，避免旧端上永远判成「码率不足」而每 8 秒重发。
+            let ceiling = effective(2.5);
+            return Some((custom_kbps as f32).min(ceiling));
+        }
+        Some(effective(ratio))
     }
 
     async fn fps_control(
@@ -1694,19 +1712,33 @@ impl<T: InvokeUiSession> Remote<T> {
         };
         let manual = *manual_arc.lock().unwrap();
         let custom_fps = fps_arc.lock().unwrap().clone();
-        let mut custom_fps = custom_fps.unwrap_or(30);
-        if custom_fps < 5 || custom_fps > 120 {
-            custom_fps = 30;
-        }
         // 屏幕刷新率是硬上限：60Hz 屏上催被控端发 90fps 没意义，多的帧只会堆在
         // 队列里 → 延迟涨 → 被控端 ABR 把码率砍到 100kB/s 量级（画面糊掉）。
-        {
-            let refresh = crate::client::max_video_fps();
-            if refresh > 0 {
-                custom_fps = custom_fps.min(refresh);
+        let refresh = crate::client::max_video_fps();
+        let cap_fps = if manual {
+            // 手动帧率：以用户选择的值为上限（再做刷新率封顶）。
+            let mut v = custom_fps.unwrap_or(30);
+            if v < 5 || v > 120 {
+                v = 30;
             }
-        }
-        self.reassert_image_quality_if_needed(peer, speed_kbps).await;
+            if refresh > 0 && v > refresh {
+                v = refresh;
+            }
+            v.max(5)
+        } else {
+            // 自动模式：以前这里 `custom_fps.unwrap_or(30)` 把所有档位都压到 30，
+            // 解码能力 80fps 的机器也只能跑 30fps，看起来就是「帧率上不去」。
+            let v = crate::client::auto_video_fps_cap();
+            if refresh > 0 && v > refresh {
+                refresh
+            } else {
+                v
+            }
+            .max(5)
+        };
+        let active_fps = real_fps_map.values().copied().max().unwrap_or(0);
+        self.reassert_image_quality_if_needed(peer, speed_kbps, active_fps)
+            .await;
         let inactive_threshold = 15;
         let min_decode_fps = self
             .video_threads
@@ -1733,8 +1765,11 @@ impl<T: InvokeUiSession> Remote<T> {
         } else {
             min_decode_fps * 3 / 4 // 48 got 36
         };
-        if limited_fps > custom_fps {
-            limited_fps = custom_fps;
+        if limited_fps > cap_fps {
+            limited_fps = cap_fps;
+        }
+        if limited_fps < 1 {
+            limited_fps = 1;
         }
         let last_auto_fps = self.last_auto_fps;
         let displays = self.video_threads.keys().cloned().collect::<Vec<_>>();
@@ -1743,19 +1778,21 @@ impl<T: InvokeUiSession> Remote<T> {
             let ctl = &mut thread.fps_control;
             let len = thread.video_queue.read().unwrap().len();
             let decode_fps = thread.decode_fps.read().unwrap().clone()?;
-            let last_auto_fps = last_auto_fps.clone().unwrap_or(custom_fps as _);
+            let last_auto_fps = last_auto_fps.clone().unwrap_or(cap_fps as _);
             if ctl.inactive_counter > inactive_threshold {
                 return None;
             }
-            if len > 1 && last_auto_fps > limited_fps || len > std::cmp::max(1, decode_fps / 2) {
+            // 解码能力掉到当前帧率以下，或队列积压超过约 1/5 秒（至少 6 帧），
+            // 立刻降一档；不再用 decode_fps/2（80fps 时阈值 40 帧，等于从不生效）。
+            let queue_limit = std::cmp::max(6, last_auto_fps / 5);
+            if (len > 1 && last_auto_fps > limited_fps) || len > queue_limit {
                 ctl.idle_counter = 0;
                 return Some(false);
             }
             if len <= 2 {
                 ctl.idle_counter += 1;
-                // 连续 3 秒队列都很浅就允许小幅上调；偶尔到 3~4 帧不清零，
-                // 只有明显积压才清零，避免队列稍微抖一下帧率就永远爬不上去。
-                if ctl.idle_counter >= 3 && last_auto_fps + 2 <= limited_fps {
+                // 连续 2 秒队列都很浅就允许上调；偶发 3~4 帧不清零，只有明显积压才清零。
+                if ctl.idle_counter >= 2 && last_auto_fps + 2 <= limited_fps {
                     return Some(true);
                 }
             } else if len > 4 {
@@ -1771,11 +1808,10 @@ impl<T: InvokeUiSession> Remote<T> {
             // 日志里就是 Set fps 68→90→68→79→90 来回摆，每一次上冲都把队列打满，
             // 丢帧等关键帧 + 延迟尖峰，被控端 ABR 正好据此砍码率。
             let auto_fps = match last_auto_fps {
-                // 用户手动选了帧率就按「解码能力上限与该帧率取小」直接起步，
-                // 否则界面显示 60/90 实际却一直停在 30，画面看起来仍然卡。
-                // 自动模式下起始帧率别贴理论极限，先用 30。
-                None if manual => limited_fps,
-                None => limited_fps.min(30),
+                // 直接以「解码能力上限（留 5/6 余量）与帧率上限取小」起步。
+                // 以前自动模式从 30 起步、每次只 +10%，队列一抖就永远升不上去；
+                // 日志里就是从头到尾只有 30fps。
+                None => limited_fps,
                 Some(cur) if should_decrease => {
                     let cur = cur.max(5);
                     // 一次最多降 10%（至少 2 帧），不再腰斩。
@@ -1784,8 +1820,8 @@ impl<T: InvokeUiSession> Remote<T> {
                         .max(5)
                 }
                 Some(cur) => {
-                    // 一次最多升 10%（至少 2 帧），不超过解码能力上限。
-                    (cur + (cur / 10).max(2)).min(limited_fps)
+                    // 回升快一些：每次 +25%（至少 4 帧），仍不超过解码能力上限。
+                    (cur + (cur / 4).max(4)).min(limited_fps)
                 }
             };
             let auto_fps = auto_fps.max(1);
@@ -1799,7 +1835,17 @@ impl<T: InvokeUiSession> Remote<T> {
                 msg.set_misc(misc);
                 // Send inline so a queued manual FPS update is applied after this decision.
                 allow_err!(peer.send(&msg).await);
-                log::info!("Set fps to {}", auto_fps);
+                log::info!(
+                    "Set fps to {} (cap {}, decode_cap {}, queue {})",
+                    auto_fps,
+                    cap_fps,
+                    limited_fps,
+                    self.video_threads
+                        .values()
+                        .map(|v| v.video_queue.read().unwrap().len())
+                        .max()
+                        .unwrap_or(0)
+                );
                 self.last_auto_fps = Some(auto_fps);
             }
         }

@@ -519,11 +519,21 @@ impl<T: InvokeUiSession> Session<T> {
             self.send(Data::Message(msg));
         }
         if value != "custom" {
-            let custom_fps = *self.lc.read().unwrap().custom_fps.lock().unwrap();
-            if custom_fps.unwrap_or(30) != 30 {
-                // non custom quality use 30 fps
-                let msg = self.lc.write().unwrap().set_custom_fps(30, false);
-                self.send(Data::Message(msg));
+            // KgdDesk：切到普通画质档位时不再强行把帧率打回 30（那会把被控端
+            // custom_fps 压到 30，自动模式下永远上不了 60fps）。自动模式维持
+            // 「自动上限（60 / 刷新率）」，手动选过帧率则保持用户选择。
+            let (manual, current) = {
+                let lc = self.lc.read().unwrap();
+                let manual = *lc.custom_fps_manual.lock().unwrap();
+                let current = *lc.custom_fps.lock().unwrap();
+                (manual, current)
+            };
+            if !manual {
+                let cap = crate::client::auto_video_fps_cap();
+                if current != Some(cap) {
+                    let msg = self.lc.write().unwrap().set_custom_fps(cap as i32, false);
+                    self.send(Data::Message(msg));
+                }
             }
         }
     }

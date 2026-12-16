@@ -304,6 +304,20 @@ pub fn max_video_fps() -> usize {
         0
     }
 }
+
+/// 自动模式下的帧率上限：60fps，且不超过主屏刷新率。
+///
+/// 被控端 `video_qos::fps_cap()` 在没收到 `custom_fps` 时默认按 FPS=30 封顶，
+/// 所以自动模式也必须把该上限发给被控端，否则永远只有 30fps。
+pub fn auto_video_fps_cap() -> usize {
+    const AUTO_MAX_FPS: usize = 60;
+    let refresh = max_video_fps();
+    if refresh > 0 {
+        refresh.min(AUTO_MAX_FPS)
+    } else {
+        AUTO_MAX_FPS
+    }
+}
 const MAX_DECODE_FAIL_COUNTER: usize = 3;
 
 pub const LOGIN_MSG_PASSWORD_EMPTY: &str = "Empty Password";
@@ -3624,21 +3638,46 @@ impl LoginConfigHandler {
                 quality
             };
             msg.custom_image_quality = quality << 8;
-            #[cfg(feature = "flutter")]
-            if let Some(custom_fps) = self.options.get("custom-fps") {
-                let mut custom_fps = custom_fps.parse().unwrap_or(30);
-                if !allow_more && custom_fps > 30 {
-                    custom_fps = 30;
+        }
+        // KgdDesk：无论画质档位是不是 custom，都要把帧率上限发给被控端。
+        // 被控端 `fps_cap()` 在 custom_fps 缺省时按 FPS=30 封顶，只有显式发 60
+        // 自动模式才可能上到 60fps；用户手动选过帧率则按手动值（同样受刷新率限制）。
+        #[cfg(feature = "flutter")]
+        {
+            let allow_more = !crate::using_public_server() || self.direct == Some(true);
+            let refresh = crate::client::max_video_fps() as i32;
+            let manual_fps = self
+                .options
+                .get("custom-fps")
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(0);
+            let mut cap = if manual_fps > 0 {
+                if !allow_more && manual_fps > 30 {
+                    30
+                } else {
+                    manual_fps
                 }
-                let cap = crate::client::max_video_fps() as i32;
-                if cap > 0 && custom_fps > cap {
-                    custom_fps = cap;
+            } else {
+                let a = crate::client::auto_video_fps_cap() as i32;
+                if !allow_more {
+                    a.min(30)
+                } else {
+                    a
                 }
-                msg.custom_fps = custom_fps;
-                *self.custom_fps.lock().unwrap() = Some(custom_fps as _);
-                // 上次退出版本就是手动帧率的话，这次连接继续按手动处理（不自动下调）。
-                *self.custom_fps_manual.lock().unwrap() = custom_fps > 0;
+            };
+            if refresh > 0 && cap > refresh {
+                cap = refresh;
             }
+            if cap < 1 {
+                cap = 30;
+            }
+            msg.custom_fps = cap;
+            *self.custom_fps.lock().unwrap() = if manual_fps > 0 {
+                Some(cap as _)
+            } else {
+                None
+            };
+            *self.custom_fps_manual.lock().unwrap() = manual_fps > 0;
         }
         let view_only = self.get_toggle_option("view-only");
         if view_only {
@@ -3881,12 +3920,15 @@ impl LoginConfigHandler {
             };
             b * factor
         };
-        let (mut lo, mut hi) = (0.05f32, 40.0f32);
+        // 旧版被控端不支持 custom_bitrate，只认 custom_image_quality 比例。
+        // 比例上限压到 2.5（1440p H.265 约 8 Mbps）：旧端在 50/100 Mbps 级别的
+        // 码率下编码/传输会直接崩掉（实测只剩 7~8fps，延迟飙升），所以宁可封顶。
+        let (mut lo, mut hi) = (0.2f32, 2.5f32);
         if effective(hi) <= target {
-            return Some(2000);
+            return Some((hi * 50.0).round() as i32);
         }
         if effective(lo) >= target {
-            return Some(10);
+            return Some((lo * 50.0).round() as i32);
         }
         for _ in 0..32 {
             let mid = (lo + hi) / 2.0;
@@ -3897,7 +3939,7 @@ impl LoginConfigHandler {
             }
         }
         let ratio = (lo + hi) / 2.0;
-        Some(((ratio * 50.0).round() as i32).clamp(10, 2000))
+        Some(((ratio * 50.0).round() as i32).clamp(10, 125))
     }
 
     fn custom_bitrate_option(&self, kbps: u32) -> OptionMessage {
@@ -3979,12 +4021,17 @@ impl LoginConfigHandler {
                 fps = cap;
             }
         }
+        // `custom_fps == 0` 会被被控端忽略；切回自动时不能发 -1（被控端清掉
+        // custom_fps 后退回默认 FPS=30，自动模式也就永远停在 30fps），要发自动
+        // 上限（60 / 刷新率），实际帧率再交给 `AutoAdjustFps` 按解码能力调节。
+        let host_fps = if fps > 0 {
+            fps
+        } else {
+            crate::client::auto_video_fps_cap() as i32
+        };
         let mut misc = Misc::new();
         misc.set_option(OptionMessage {
-            // protobuf 里 `custom_fps == 0` 是「字段没设」的默认值，被控端会直接忽略，
-            // 所以「切回自动」必须用一个非 0 的负值表达，否则对方会一直按上次的
-            // 固定帧率跑。
-            custom_fps: if fps > 0 { fps } else { -1 },
+            custom_fps: host_fps,
             ..Default::default()
         });
         let mut msg_out = Message::new();

@@ -2888,7 +2888,7 @@ class _BitrateMenuState extends State<_BitrateMenu> {
         MenuItemButton(
           onPressed: null,
           child: Text(
-            translate('码率范围 5 - 500 Mbps，自定义可拖动或输入具体值'),
+            translate('码率范围 5 - 500 Mbps（1440p 建议 8 - 30 Mbps）；旧版被控端按等效画质近似'),
             style: TextStyle(fontSize: 11, color: colorScheme.outline),
           ),
         ),

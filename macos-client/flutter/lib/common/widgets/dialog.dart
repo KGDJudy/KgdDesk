@@ -1931,7 +1931,9 @@ customBitrateDialog(SessionID sessionId, String id, FFI ffi) async {
       stateGlobal.setBitratePreset(id, initKbps);
     }
   } catch (_) {}
-  int currentKbps = initKbps > 0 ? initKbps : 20000;
+  // 默认 10 Mbps：1440p H.265 下足有 5~8 Mbps 的自动档位，再高只会让解码单帧
+  // 耗时线性上涨（实测 50 Mbps 时 decode 45ms，帧率掉到 7~8fps）。
+  int currentKbps = initKbps > 0 ? initKbps : 10000;
 
   void apply(int kbps) {
     final v = kbps.clamp(kMinCustomBitrateKbps, kMaxCustomBitrateKbps);
@@ -1972,7 +1974,7 @@ class _CustomBitratePanelState extends State<_CustomBitratePanel> {
   late double _mbps;
   late final TextEditingController _controller;
   Timer? _debounce;
-  static const _presets = <int>[10, 20, 50, 100, 200];
+  static const _presets = <int>[8, 10, 15, 20, 30];
 
   @override
   void initState() {
@@ -2036,7 +2038,7 @@ class _CustomBitratePanelState extends State<_CustomBitratePanel> {
             children: [
               Expanded(
                 child: Text(
-                  translate('码率范围 5 - 500 Mbps，可拖动或直接输入'),
+                  translate('码率范围 5 - 500 Mbps（1440p 建议 8 - 30 Mbps），可拖动或直接输入'),
                   style: TextStyle(fontSize: 12, color: colorScheme.outline),
                 ),
               ),
@@ -2110,7 +2112,7 @@ class _CustomBitratePanelState extends State<_CustomBitratePanel> {
           ),
           const SizedBox(height: 6),
           Text(
-            translate('被控端支持时按此固定码率编码；旧版被控端按等效画质比例近似'),
+            translate('码率越高解码越吃紧，过高会掉帧；旧版被控端不支持精确固定码率，将按等效画质近似（上限约 8 - 9 Mbps）'),
             style: TextStyle(fontSize: 11, color: colorScheme.outline),
           ),
         ],
