@@ -263,6 +263,8 @@ struct UserData {
     auto_adjust_fps: Option<u32>, // reserve for compatibility
     custom_fps: Option<u32>,
     quality: Option<(i64, Quality)>, // (time, quality)
+    /// KgdDesk：用户在「码率」菜单里指定的固定码率（kbps），None = 自动码率。
+    custom_bitrate: Option<u32>,
     delay: UserDelay,
     record: bool,
     joined_at: Option<Instant>, // set by on_connection_open; the start-up guard's clock
@@ -480,6 +482,31 @@ impl VideoQoS {
             // update ratio directly
             self.ratio = self.latest_quality().ratio();
         }
+    }
+
+    /// KgdDesk：自定义固定码率（kbps）。`bitrate > 0` 固定码率；`<= 0` 切回自动码率。
+    pub fn user_custom_bitrate(&mut self, id: i32, bitrate: i32) {
+        let mut cleared = false;
+        if let Some(user) = self.users.get_mut(&id) {
+            if bitrate > 0 {
+                let kbps = (bitrate as u32).clamp(100, 2_000_000);
+                user.custom_bitrate = Some(kbps);
+                log::info!("user {} custom bitrate -> {} kbps", id, kbps);
+            } else {
+                user.custom_bitrate = None;
+                cleared = true;
+                log::info!("user {} custom bitrate -> auto", id);
+            }
+        }
+        if cleared {
+            // 回到当前画质档位对应的比例，下一帧立即按档位码率编码。
+            self.ratio = self.latest_quality().ratio();
+        }
+    }
+
+    /// 当前生效的自定义码率（kbps）；有任一用户指定时取最大值，None 表示自动码率。
+    pub fn custom_bitrate(&self) -> Option<u32> {
+        self.users.values().filter_map(|u| u.custom_bitrate).max()
     }
 
     pub fn user_record(&mut self, id: i32, v: bool) {
@@ -757,6 +784,10 @@ impl VideoQoS {
 
     // Adjust quality ratio based on network delay and screen changes
     fn adjust_ratio(&mut self, dynamic_screen: bool) {
+        if self.custom_bitrate().is_some() {
+            // 用户指定固定码率时不做自适应码率调整。
+            return;
+        }
         if !self.in_vbr_state() {
             return;
         }

@@ -108,6 +108,9 @@ pub trait EncoderApi {
 
     fn set_quality(&mut self, ratio: f32) -> ResultType<()>;
 
+    /// KgdDesk：直接设置目标码率（kbps），不受基准码率与画质比例换算限制。
+    fn set_bitrate_kbps(&mut self, kbps: u32) -> ResultType<()>;
+
     fn bitrate(&self) -> u32;
 
     fn support_changing_quality(&self) -> bool;

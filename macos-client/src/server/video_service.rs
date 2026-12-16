@@ -705,6 +705,16 @@ fn run(vs: VideoService) -> ResultType<()> {
         .unwrap()
         .set_support_changing_quality(&sp.name(), encoder.support_changing_quality());
     log::info!("initial quality: {quality:?}");
+    // KgdDesk：用户指定了固定码率时，按绝对码率配置编码器（不受分辨率/画质比例换算限制）。
+    let mut applied_custom_bitrate = VIDEO_QOS.lock().unwrap().custom_bitrate();
+    if let Some(kbps) = applied_custom_bitrate {
+        if let Err(err) = encoder.set_bitrate_kbps(kbps) {
+            log::warn!("set custom bitrate {} kbps failed: {err:?}", kbps);
+        } else {
+            log::info!("custom bitrate: {} kbps", kbps);
+        }
+        VIDEO_QOS.lock().unwrap().store_bitrate(encoder.bitrate());
+    }
 
     if sp.is_option_true(OPTION_REFRESH) {
         sp.set_option_bool(OPTION_REFRESH, false);
@@ -751,6 +761,7 @@ fn run(vs: VideoService) -> ResultType<()> {
         check_qos(
             &mut encoder,
             &mut quality,
+            &mut applied_custom_bitrate,
             &mut spf,
             client_record,
             &mut send_counter,
@@ -1493,6 +1504,7 @@ pub fn make_display_changed_msg(
 fn check_qos(
     encoder: &mut Encoder,
     ratio: &mut f32,
+    applied_custom_bitrate: &mut Option<u32>,
     spf: &mut Duration,
     client_record: bool,
     send_counter: &mut usize,
@@ -1501,7 +1513,27 @@ fn check_qos(
 ) -> ResultType<()> {
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     *spf = video_qos.spf();
-    if *ratio != video_qos.ratio() {
+    let custom_bitrate = video_qos.custom_bitrate();
+    if custom_bitrate.is_some() {
+        // 固定码率模式：只按用户的码率设置，比例变化先记下来，切回自动时再生效。
+        *ratio = video_qos.ratio();
+        if custom_bitrate != *applied_custom_bitrate {
+            *applied_custom_bitrate = custom_bitrate;
+            if let Some(kbps) = custom_bitrate {
+                if encoder.support_changing_quality() {
+                    if let Err(err) = encoder.set_bitrate_kbps(kbps) {
+                        log::warn!("set custom bitrate {} kbps failed: {err:?}", kbps);
+                    }
+                    video_qos.store_bitrate(encoder.bitrate());
+                } else {
+                    log::info!("encoder does not support changing bitrate, restarting");
+                    bail!("SWITCH");
+                }
+            }
+        }
+    } else if applied_custom_bitrate.is_some() || *ratio != video_qos.ratio() {
+        // 从固定码率切回自动，或自动模式下比例变化：按画质比例恢复编码码率。
+        *applied_custom_bitrate = None;
         *ratio = video_qos.ratio();
         if encoder.support_changing_quality() {
             allow_err!(encoder.set_quality(*ratio));

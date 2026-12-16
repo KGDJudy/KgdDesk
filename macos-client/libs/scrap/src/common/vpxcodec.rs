@@ -221,6 +221,13 @@ impl EncoderApi for VpxEncoder {
         Ok(())
     }
 
+    fn set_bitrate_kbps(&mut self, kbps: u32) -> ResultType<()> {
+        let mut c = unsafe { *self.ctx.config.enc.to_owned() };
+        c.rc_target_bitrate = kbps.max(1);
+        call_vpx!(vpx_codec_enc_config_set(&mut self.ctx, &c));
+        Ok(())
+    }
+
     fn bitrate(&self) -> u32 {
         let c = unsafe { *self.ctx.config.enc.to_owned() };
         c.rc_target_bitrate

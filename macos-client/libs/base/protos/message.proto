@@ -724,6 +724,8 @@ message OptionMessage {
   BoolOption disable_camera = 17;
   BoolOption terminal_persistent = 18;
   BoolOption show_my_cursor = 19;
+  // KgdDesk：自定义目标码率（kbps）。0 未设置，>0 固定码率，<0 切回自动码率。
+  int32 custom_bitrate = 20;
 }
 
 message TestDelay {

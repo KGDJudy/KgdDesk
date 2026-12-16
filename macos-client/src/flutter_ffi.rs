@@ -624,6 +624,32 @@ pub fn session_set_custom_fps(session_id: SessionID, fps: i32) {
     }
 }
 
+pub fn session_get_custom_bitrate(session_id: SessionID) -> i32 {
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        session.lc.read().unwrap().custom_bitrate_kbps() as i32
+    } else {
+        0
+    }
+}
+
+pub fn session_set_custom_bitrate(session_id: SessionID, kbps: i32) {
+    // 留痕：码率菜单改完有没有下发到被控端，日志里要能看见（<=0 切回自动码率）。
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        log::info!("flutter: set custom bitrate -> {} kbps", kbps);
+        session.save_custom_bitrate(kbps);
+    } else {
+        log::warn!(
+            "flutter: set custom bitrate {} but session {:?} not found",
+            kbps,
+            session_id
+        );
+    }
+}
+
+pub fn main_max_video_fps() -> i32 {
+    crate::client::max_video_fps() as i32
+}
+
 pub fn session_get_trackpad_speed(session_id: SessionID) -> Option<i32> {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         Some(session.get_trackpad_speed())

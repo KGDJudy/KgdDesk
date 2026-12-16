@@ -178,6 +178,14 @@ impl EncoderApi for VRamEncoder {
         Ok(())
     }
 
+    fn set_bitrate_kbps(&mut self, kbps: u32) -> ResultType<()> {
+        let kbps = kbps.max(1);
+        if self.encoder.set_bitrate(kbps as _).is_ok() {
+            self.bitrate = kbps;
+        }
+        Ok(())
+    }
+
     fn bitrate(&self) -> u32 {
         self.bitrate
     }

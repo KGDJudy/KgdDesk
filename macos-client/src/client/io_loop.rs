@@ -1624,6 +1624,14 @@ impl<T: InvokeUiSession> Remote<T> {
     /// 当前画质档位 + 被控端分辨率 + 编码格式下，编码器应有的目标码率（kbps）。
     /// 与 `libs/scrap/src/common/hwcodec.rs` 的 bitrate 公式保持一致。
     fn expected_video_kbps(&self) -> Option<f32> {
+        {
+            let lc = self.handler.lc.read().unwrap();
+            let kbps = lc.custom_bitrate_kbps();
+            if kbps > 0 {
+                // 自定义固定码率：直接以用户设定值为目标（新版被控端按绝对码率编码）。
+                return Some(kbps as f32);
+            }
+        }
         let h264 = matches!(self.video_format, CodecFormat::H264);
         let h265 = matches!(self.video_format, CodecFormat::H265);
         if !h264 && !h265 {
@@ -1684,7 +1692,7 @@ impl<T: InvokeUiSession> Remote<T> {
             let lc = self.handler.lc.read().unwrap();
             (lc.custom_fps.clone(), lc.custom_fps_manual.clone())
         };
-        let _manual = *manual_arc.lock().unwrap();
+        let manual = *manual_arc.lock().unwrap();
         let custom_fps = fps_arc.lock().unwrap().clone();
         let mut custom_fps = custom_fps.unwrap_or(30);
         if custom_fps < 5 || custom_fps > 120 {
@@ -1743,14 +1751,14 @@ impl<T: InvokeUiSession> Remote<T> {
                 ctl.idle_counter = 0;
                 return Some(false);
             }
-            if len <= 1 {
+            if len <= 2 {
                 ctl.idle_counter += 1;
-                // 连续 5 秒队列都是空的才肯加一点，避免刚加完就被突发打回原形。
-                if ctl.idle_counter > 5 && last_auto_fps + 4 <= limited_fps {
+                // 连续 3 秒队列都很浅就允许小幅上调；偶尔到 3~4 帧不清零，
+                // 只有明显积压才清零，避免队列稍微抖一下帧率就永远爬不上去。
+                if ctl.idle_counter >= 3 && last_auto_fps + 2 <= limited_fps {
                     return Some(true);
                 }
-            }
-            if len > 1 {
+            } else if len > 4 {
                 ctl.idle_counter = 0;
             }
             None
@@ -1763,7 +1771,10 @@ impl<T: InvokeUiSession> Remote<T> {
             // 日志里就是 Set fps 68→90→68→79→90 来回摆，每一次上冲都把队列打满，
             // 丢帧等关键帧 + 延迟尖峰，被控端 ABR 正好据此砍码率。
             let auto_fps = match last_auto_fps {
-                // 起始帧率别贴理论极限，先用 30。
+                // 用户手动选了帧率就按「解码能力上限与该帧率取小」直接起步，
+                // 否则界面显示 60/90 实际却一直停在 30，画面看起来仍然卡。
+                // 自动模式下起始帧率别贴理论极限，先用 30。
+                None if manual => limited_fps,
                 None => limited_fps.min(30),
                 Some(cur) if should_decrease => {
                     let cur = cur.max(5);

@@ -1911,6 +1911,214 @@ customImageQualityDialog(SessionID sessionId, String id, FFI ffi) async {
   msgBoxCommon(ffi.dialogManager, 'Custom Image Quality', content, [btnClose]);
 }
 
+/// 把码率（kbps）格式化成 Mbps 文本，用于「码率」菜单和对话框回显。
+String formatBitrateMbps(int kbps) {
+  if (kbps % 1000 == 0) return '${kbps ~/ 1000} Mbps';
+  return '${(kbps / 1000).toStringAsFixed(1)} Mbps';
+}
+
+const int kMinCustomBitrateKbps = 5000; // 5 Mbps
+const int kMaxCustomBitrateKbps = 500000; // 500 Mbps
+
+customBitrateDialog(SessionID sessionId, String id, FFI ffi) async {
+  int initKbps = 0;
+  try {
+    final cached = stateGlobal.getBitratePreset(id);
+    if (cached != null) {
+      initKbps = cached;
+    } else {
+      initKbps = await bind.sessionGetCustomBitrate(sessionId: sessionId);
+      stateGlobal.setBitratePreset(id, initKbps);
+    }
+  } catch (_) {}
+  int currentKbps = initKbps > 0 ? initKbps : 20000;
+
+  void apply(int kbps) {
+    final v = kbps.clamp(kMinCustomBitrateKbps, kMaxCustomBitrateKbps);
+    currentKbps = v;
+    stateGlobal.setBitratePreset(id, v);
+    bind.sessionSetCustomBitrate(sessionId: sessionId, kbps: v);
+  }
+
+  final content = _CustomBitratePanel(
+    initKbps: currentKbps,
+    onChanged: apply,
+  );
+  final btnClose = dialogButton('OK', onPressed: () {
+    if (initKbps <= 0) {
+      // 从自动切到自定义，即使没拖动也按默认/输入值生效。
+      apply(currentKbps);
+    }
+    ffi.dialogManager.dismissAll();
+  });
+  msgBoxCommon(ffi.dialogManager, translate('自定义码率'), content, [btnClose]);
+}
+
+class _CustomBitratePanel extends StatefulWidget {
+  final int initKbps;
+  final ValueChanged<int> onChanged;
+
+  const _CustomBitratePanel({
+    Key? key,
+    required this.initKbps,
+    required this.onChanged,
+  }) : super(key: key);
+
+  @override
+  State<_CustomBitratePanel> createState() => _CustomBitratePanelState();
+}
+
+class _CustomBitratePanelState extends State<_CustomBitratePanel> {
+  late double _mbps;
+  late final TextEditingController _controller;
+  Timer? _debounce;
+  static const _presets = <int>[10, 20, 50, 100, 200];
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initKbps.clamp(
+            kMinCustomBitrateKbps, kMaxCustomBitrateKbps) /
+        1000.0;
+    _mbps = initial;
+    _controller = TextEditingController(text: _formatInput(_mbps));
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _formatInput(double mbps) {
+    if (mbps == mbps.roundToDouble()) return mbps.round().toString();
+    return mbps.toStringAsFixed(1);
+  }
+
+  void _scheduleApply(double mbps) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      widget.onChanged((mbps * 1000).round());
+    });
+  }
+
+  void _applyMbps(double mbps, {bool syncText = true}) {
+    final v = mbps.clamp(5.0, 500.0).toDouble();
+    _mbps = v;
+    if (syncText) {
+      final text = _formatInput(v);
+      if (_controller.text != text) _controller.text = text;
+    }
+    _scheduleApply(v);
+  }
+
+  void _onTextChanged(String text) {
+    final v = double.tryParse(text.trim());
+    if (v == null) return;
+    if (v < 5.0 || v > 500.0) return;
+    setState(() {
+      _mbps = v;
+    });
+    _scheduleApply(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  translate('码率范围 5 - 500 Mbps，可拖动或直接输入'),
+                  style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                ),
+              ),
+              SizedBox(
+                width: 110,
+                child: TextField(
+                  controller: _controller,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: <TextInputFormatter>[
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  style: const TextStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    suffixText: 'Mbps',
+                    border: OutlineInputBorder(),
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  ),
+                  onChanged: _onTextChanged,
+                  onSubmitted: (text) {
+                    final v = double.tryParse(text.trim());
+                    if (v != null) {
+                      setState(() => _applyMbps(v));
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Slider(
+                  value: _mbps.clamp(5.0, 500.0),
+                  min: 5,
+                  max: 500,
+                  divisions: 495,
+                  label: '${_mbps.round()} Mbps',
+                  onChanged: (v) {
+                    setState(() => _applyMbps(v));
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 76,
+                child: Text(
+                  '${_mbps.round()} Mbps',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            children: _presets.map((p) {
+              final selected = (_mbps - p).abs() < 0.05;
+              return ChoiceChip(
+                label: Text('$p Mbps', style: const TextStyle(fontSize: 12)),
+                selected: selected,
+                onSelected: (_) {
+                  setState(() => _applyMbps(p.toDouble()));
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            translate('被控端支持时按此固定码率编码；旧版被控端按等效画质比例近似'),
+            style: TextStyle(fontSize: 11, color: colorScheme.outline),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 int? _validateTrackpadSpeed(String text) {
   final speed = int.tryParse(text);
   if (speed == null || speed < kMinTrackpadSpeed || speed > kMaxTrackpadSpeed) {

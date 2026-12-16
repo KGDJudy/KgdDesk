@@ -4,7 +4,7 @@
 
 **KgdDesk macOS client / host** · Flutter UI + Rust core · RustDesk-compatible protocol
 
-![Version](https://img.shields.io/badge/version-2.0.6-blue)
+![Version](https://img.shields.io/badge/version-2.0.7-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,19 +38,21 @@ Settings → Display: H.265 preferred, falling back to H.264 / VP9 when the peer
 
 ## Latest version
 
-**2.0.6** (build 21)
+**2.0.7** (build 22)
 
-- **Decoding**: VideoToolbox frames stay as `CVPixelBuffer` all the way into the Flutter texture (zero copy). The 1440p hardware-frame → memory → texture round trip (~16 ms/frame) is gone; copy time is now under 1 ms.
-- **Frame rate**: the frame-rate cap never exceeds the main display refresh rate (no more pushing 90 fps at a 60 Hz panel); automatic adjustment moves in small ~10% steps instead of jumping, avoiding queue backlog and frame drops.
-- **Bitrate**: when the queue is idle and the measured receive rate is far below the target bitrate for the current quality preset, the client re-sends the quality preset so the host resets its adaptive bitrate immediately — no more long periods stuck at ~100 kB/s on a LAN.
+- **Frame rate**: a manually chosen frame rate now takes effect directly when decode capacity allows (auto adjustment previously stayed at 30 fps, so 60/90 looked choppy); the cap never exceeds the main display refresh rate, and on a 60 Hz panel 90/120 are clamped to 60 with a notice.
+- **Bitrate**: a new **Bitrate** item under Display settings offers **Auto** or a **custom bitrate (5–500 Mbps)** via slider, exact input, or quick presets (10/20/50/100/200 Mbps). The custom value is sent as a fixed target bitrate; hosts without the new field fall back to an equivalent quality ratio.
+- **Decoding**: VideoToolbox frames stay as `CVPixelBuffer` all the way into the Flutter texture (zero copy); 1440p copy time is about 0.5 ms per frame.
+- **Bitrate recovery**: when the queue is idle and the receive rate stays far below the target, the client re-sends its quality/bitrate settings so the host restores bitrate immediately instead of staying at ~100 kB/s.
 - **Audio**: the host captures system audio through ScreenCaptureKit loopback at 48 kHz stereo, falling back to the microphone (with a log line) when loopback is unavailable.
 - **Capture**: when a Retina resolution exceeds the Intel VideoToolbox encoder limit, capture drops to the logical resolution (6K 6016×3384 → 3008×1692) instead of failing over to software VP9.
-- **Logging**: logging switch and history cleanup in About; the `video perf:` line now includes `net=` (measured receive rate).
+- **Logging**: logging switch and history cleanup in About; the `video perf:` line reports `net=` (measured receive rate).
 
 ## Features
 
 - **Connection**: RustDesk-compatible ID, relay and API server, custom server and key; direct connection first, relay as fallback.
 - **Video**: H.265 preferred with automatic fallback to H.264 / VP9 / AV1 / VP8; GPU texture rendering with software fallback; smooth or nearest-neighbour scaling; original size or fit-to-window.
+- **Bitrate**: Auto (adaptive by quality preset and network) or a custom fixed bitrate from 5 to 500 Mbps (slider or exact input).
 - **Frame rate**: optional cap; actual output is bounded by local decode capacity so latency does not pile up.
 - **Audio**: system audio loopback on the host or microphone, Opus at 48 kHz.
 - **Input**: 1:1 physical or character-mapped keyboard (use Map for CJK input methods on the host); swap mouse buttons, invert wheel, pointer speed.
@@ -107,6 +109,7 @@ The `video perf:` line on the controlling side reports `recv/show/drop/decode/co
 - Intel VideoToolbox encoding has a resolution ceiling (around 4096×2304); capture resolution is reduced automatically rather than falling back to software encoding.
 - Decoding goes through VideoToolbox (FFmpeg interface); the resulting `CVPixelBuffer` is handed to the Flutter texture zero-copy (compositing itself uses Metal inside FlutterMacOS). Frames are not yet bound directly as Metal textures via `CVMetalTextureCache`, which would need a custom render pipeline; this is not a bottleneck today.
 - The host supports the built-in display and input only; virtual displays are not implemented.
+- A custom fixed bitrate is exact only when the host supports `custom_bitrate`; older hosts approximate it with an equivalent quality ratio (limited to 0.2×–40× of the base bitrate by the original protocol).
 
 ## Build from source
 

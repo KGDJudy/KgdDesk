@@ -281,6 +281,10 @@ pub static VIDEO_SHOWN_FRAMES: std::sync::atomic::AtomicUsize =
 pub static VIDEO_SPEED_KBPS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
+/// 自定义码率范围（kbps）：5 Mbps ~ 500 Mbps。
+pub const CUSTOM_BITRATE_MIN_KBPS: u32 = 5_000;
+pub const CUSTOM_BITRATE_MAX_KBPS: u32 = 500_000;
+
 /// 本机主屏刷新率（Hz）。非 macOS 返回 0 表示不封顶。
 ///
 /// 被控端帧率超过本机屏幕刷新率没有任何收益：多出来的帧只能堆在队列里，
@@ -3664,6 +3668,15 @@ impl LoginConfigHandler {
         if view_only || self.get_toggle_option("disable-clipboard") {
             msg.disable_clipboard = BoolOption::Yes.into();
         }
+        let custom_bitrate = self.custom_bitrate_kbps();
+        if custom_bitrate > 0 {
+            msg.custom_bitrate = custom_bitrate as i32;
+            // 兼容不支持 custom_bitrate 的旧被控端：用画质比例近似目标码率。
+            if let Some(v) = self.approx_bitrate_quality(custom_bitrate) {
+                msg.custom_image_quality = v << 8;
+                msg.image_quality = ImageQuality::NotSet.into();
+            }
+        }
         msg.supported_decoding = MessageField::some(self.get_supported_decoding());
         Some(msg)
     }
@@ -3811,35 +3824,135 @@ impl LoginConfigHandler {
         res
     }
 
-    /// 只带 image_quality 的 OptionMessage。
+    /// KgdDesk：用户在「码率」菜单里选择的固定码率（kbps），0 表示自动码率。
+    pub fn custom_bitrate_kbps(&self) -> u32 {
+        self.config
+            .options
+            .get("custom-bitrate")
+            .and_then(|v| v.parse::<u32>().ok())
+            .map(|v| v.clamp(CUSTOM_BITRATE_MIN_KBPS, CUSTOM_BITRATE_MAX_KBPS))
+            .unwrap_or(0)
+    }
+
+    fn current_quality_option(&self) -> Option<OptionMessage> {
+        let q = self.image_quality.clone();
+        if let Some(q) = self.get_image_quality_enum(&q, false) {
+            Some(OptionMessage {
+                image_quality: q.into(),
+                ..Default::default()
+            })
+        } else if q == "custom" {
+            let config = self.load_config();
+            let quality = config.custom_image_quality.first().copied().unwrap_or(50);
+            Some(OptionMessage {
+                custom_image_quality: quality << 8,
+                ..Default::default()
+            })
+        } else {
+            None
+        }
+    }
+
+    /// 按被控端当前分辨率与编码格式，把目标码率（kbps）反推成旧协议
+    /// `custom_image_quality` 的画质值（百分比，ratio = value / 50，范围 0.2~40）。
+    /// 供不支持 `OptionMessage.custom_bitrate` 的旧被控端近似使用。
+    fn approx_bitrate_quality(&self, kbps: u32) -> Option<i32> {
+        let pi = self.peer_info.as_ref()?;
+        let disp = pi.displays.get(pi.current_display as usize)?;
+        if disp.width <= 0 || disp.height <= 0 {
+            return None;
+        }
+        let h264 = !self.supported_encoding.h265;
+        let base = scrap::codec::base_bitrate(disp.width as u32, disp.height as u32) as f32;
+        let target = kbps as f32;
+        let effective = |ratio: f32| -> f32 {
+            let b = base * ratio;
+            let threshold = 2000.0f32;
+            let factor = if h264 {
+                if b > threshold {
+                    1.0 + 1.0 / (1.0 + (b - threshold) * 0.001)
+                } else {
+                    2.0
+                }
+            } else if b > threshold {
+                1.0 + 0.5 / (1.0 + (b - threshold) * 0.001)
+            } else {
+                1.5
+            };
+            b * factor
+        };
+        let (mut lo, mut hi) = (0.05f32, 40.0f32);
+        if effective(hi) <= target {
+            return Some(2000);
+        }
+        if effective(lo) >= target {
+            return Some(10);
+        }
+        for _ in 0..32 {
+            let mid = (lo + hi) / 2.0;
+            if effective(mid) < target {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let ratio = (lo + hi) / 2.0;
+        Some(((ratio * 50.0).round() as i32).clamp(10, 2000))
+    }
+
+    fn custom_bitrate_option(&self, kbps: u32) -> OptionMessage {
+        let mut o = OptionMessage::new();
+        o.custom_bitrate = kbps as i32;
+        if let Some(v) = self.approx_bitrate_quality(kbps) {
+            o.custom_image_quality = v << 8;
+        }
+        o
+    }
+
+    /// KgdDesk：设置自定义码率（kbps，<=0 表示切回自动码率）。
+    pub fn save_custom_bitrate(&mut self, kbps: i32) -> Message {
+        let kbps = if kbps <= 0 {
+            0
+        } else {
+            (kbps as u32).clamp(CUSTOM_BITRATE_MIN_KBPS, CUSTOM_BITRATE_MAX_KBPS)
+        };
+        let mut config = self.load_config();
+        config
+            .options
+            .insert("custom-bitrate".to_owned(), kbps.to_string());
+        self.save_config(config);
+        let option = if kbps > 0 {
+            self.custom_bitrate_option(kbps)
+        } else {
+            let mut o = self.current_quality_option().unwrap_or_default();
+            // 让新版被控端清掉固定码率；旧版忽略该字段，按画质档位恢复。
+            o.custom_bitrate = -1;
+            o
+        };
+        log::info!("custom bitrate -> {} kbps", kbps);
+        let mut misc = Misc::new();
+        misc.set_option(option);
+        let mut msg = Message::new();
+        msg.set_misc(misc);
+        msg
+    }
+
+    /// 重发当前画质/码率设置的 OptionMessage。
     ///
     /// 被控端的 ABR 在延迟抖动后会把码率比例砍得很低，而且回升极慢（每 3 秒
     /// 最多 +150kbps），局域网里也会被一次偶发积压拖成「100kB/s 糊图」。
     /// 被控端收到 image_quality 会把码率比例立刻复位到当前档位，所以链路空闲
     /// 但速度明显低于目标时，客户端把当前档位重发一次即可马上恢复清晰。
     pub fn image_quality_message(&self) -> Option<Message> {
-        let q = self.image_quality.clone();
+        let kbps = self.custom_bitrate_kbps();
+        let option = if kbps > 0 {
+            self.custom_bitrate_option(kbps)
+        } else {
+            self.current_quality_option()?
+        };
         let mut msg = Message::new();
         let mut misc = Misc::new();
-        if let Some(q) = self.get_image_quality_enum(&q, false) {
-            misc.set_option(OptionMessage {
-                image_quality: q.into(),
-                ..Default::default()
-            });
-        } else if q == "custom" {
-            let config = self.load_config();
-            let quality = if config.custom_image_quality.is_empty() {
-                50
-            } else {
-                config.custom_image_quality[0]
-            };
-            misc.set_option(OptionMessage {
-                custom_image_quality: quality << 8,
-                ..Default::default()
-            });
-        } else {
-            return None;
-        }
+        misc.set_option(option);
         msg.set_misc(misc);
         Some(msg)
     }

@@ -1774,6 +1774,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         viewStyle(customPercent: _customPercent),
         scrollStyle(state, colorScheme),
         imageQuality(),
+        _BitrateMenu(id: widget.id, ffi: widget.ffi),
         _FpsMenu(id: widget.id, ffi: widget.ffi),
         codec(),
         if (ffi.connType == ConnType.defaultConn)
@@ -2664,15 +2665,24 @@ class _FpsMenuState extends State<_FpsMenu> {
           '${translate('帧率范围')} ${kMinFps.toInt()} - ${kMaxFps.toInt()} FPS');
       return;
     }
+    // 60Hz 主屏上设 90/120 没有意义，实际也只能输出到刷新率；这里按主屏刷新率封顶并提示。
+    var effective = fps;
     try {
-      await bind.sessionSetCustomFps(sessionId: ffi.sessionId, fps: fps);
+      final maxFps = await bind.mainMaxVideoFps();
+      if (maxFps > 0 && fps > maxFps) {
+        effective = maxFps;
+        showToast('${translate('主屏刷新率上限')}: $maxFps FPS');
+      }
+    } catch (_) {}
+    try {
+      await bind.sessionSetCustomFps(sessionId: ffi.sessionId, fps: effective);
     } catch (e) {
       debugPrint('set fps failed: $e');
       showToast(translate('设置失败'));
       return;
     }
-    stateGlobal.setFpsPreset(peerId, fps);
-    showToast('${translate('帧率已设置')}: $fps FPS');
+    stateGlobal.setFpsPreset(peerId, effective);
+    showToast('${translate('帧率已设置')}: $effective FPS');
   }
 
   /// 切回「自动帧率」：客户端按实测解码速度自己调，不再固定。
@@ -2805,6 +2815,110 @@ class _FpsMenuState extends State<_FpsMenu> {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _BitrateMenu extends StatefulWidget {
+  final String id;
+  final FFI ffi;
+  const _BitrateMenu({Key? key, required this.id, required this.ffi})
+      : super(key: key);
+
+  @override
+  State<_BitrateMenu> createState() => _BitrateMenuState();
+}
+
+class _BitrateMenuState extends State<_BitrateMenu> {
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrent();
+  }
+
+  Future<void> _loadCurrent() async {
+    if (stateGlobal.getBitratePreset(widget.id) != null) return;
+    try {
+      final kbps =
+          await bind.sessionGetCustomBitrate(sessionId: widget.ffi.sessionId);
+      stateGlobal.setBitratePreset(widget.id, kbps);
+    } catch (_) {}
+  }
+
+  String _label(int? kbps) {
+    if (kbps == null || kbps <= 0) return translate('自动');
+    return formatBitrateMbps(kbps);
+  }
+
+  Future<void> _apply(int kbps) async {
+    final ffi = widget.ffi;
+    final peerId = widget.id;
+    final v = kbps.clamp(kMinCustomBitrateKbps, kMaxCustomBitrateKbps);
+    try {
+      await bind.sessionSetCustomBitrate(
+          sessionId: ffi.sessionId, kbps: v);
+    } catch (e) {
+      debugPrint('set custom bitrate failed: $e');
+      showToast(translate('设置失败'));
+      return;
+    }
+    stateGlobal.setBitratePreset(peerId, v);
+    showToast('${translate('码率已设置')}: ${formatBitrateMbps(v)}');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return _SubmenuButton(
+      ffi: widget.ffi,
+      child: Obx(() => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(translate('码率')),
+              const SizedBox(width: 14),
+              Text(
+                _label(stateGlobal.getBitratePreset(widget.id)),
+                style: TextStyle(
+                    fontSize: 12, color: colorScheme.onSurfaceVariant),
+              ),
+            ],
+          )),
+      menuChildren: <Widget>[
+        MenuItemButton(
+          onPressed: null,
+          child: Text(
+            translate('码率范围 5 - 500 Mbps，自定义可拖动或输入具体值'),
+            style: TextStyle(fontSize: 11, color: colorScheme.outline),
+          ),
+        ),
+        const Divider(),
+        Obx(() {
+          final current = stateGlobal.getBitratePreset(widget.id);
+          final isAuto = current == null || current <= 0;
+          return RdoMenuButton<String>(
+            value: 'auto',
+            groupValue: isAuto ? 'auto' : 'custom',
+            ffi: widget.ffi,
+            onChanged: (_) => _apply(0),
+            child: Text(translate('自动码率')),
+          );
+        }),
+        Obx(() {
+          final current = stateGlobal.getBitratePreset(widget.id);
+          final isAuto = current == null || current <= 0;
+          return RdoMenuButton<String>(
+            value: 'custom',
+            groupValue: isAuto ? 'auto' : 'custom',
+            ffi: widget.ffi,
+            onChanged: (_) {
+              customBitrateDialog(widget.ffi.sessionId, widget.id, widget.ffi);
+            },
+            child: Text(isAuto
+                ? translate('自定义码率')
+                : '${translate('自定义码率')} · ${formatBitrateMbps(current)}'),
+          );
+        }),
       ],
     );
   }

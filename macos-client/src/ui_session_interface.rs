@@ -508,6 +508,11 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg));
     }
 
+    pub fn save_custom_bitrate(&self, kbps: i32) {
+        let msg = self.lc.write().unwrap().save_custom_bitrate(kbps);
+        self.send(Data::Message(msg));
+    }
+
     pub fn save_image_quality(&self, value: String) {
         let msg = self.lc.write().unwrap().save_image_quality(value.clone());
         if let Some(msg) = msg {

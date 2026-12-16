@@ -5052,6 +5052,12 @@ impl Connection {
                 .unwrap()
                 .user_custom_fps(self.inner.id(), o.custom_fps);
         }
+        if o.custom_bitrate != 0 {
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .user_custom_bitrate(self.inner.id(), o.custom_bitrate);
+        }
         if let Some(q) = o.supported_decoding.clone().take() {
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
@@ -6176,6 +6182,7 @@ impl Connection {
             && option.image_quality.enum_value() == Ok(ImageQuality::NotSet)
             && option.custom_image_quality == 0
             && option.custom_fps == 0
+            && option.custom_bitrate == 0
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6307,6 +6314,9 @@ impl Connection {
         if option.custom_fps >= 0 {
             scoped.custom_fps = option.custom_fps;
         }
+        if option.custom_bitrate != 0 {
+            scoped.custom_bitrate = option.custom_bitrate;
+        }
         scoped.supported_decoding = option.supported_decoding.clone();
         if let Ok(value) = option.disable_audio.enum_value() {
             scoped.disable_audio = value.into();
@@ -6337,6 +6347,7 @@ impl Connection {
         option.image_quality.enum_value() != Ok(ImageQuality::NotSet)
             || option.custom_image_quality != 0
             || option.custom_fps != 0
+            || option.custom_bitrate != 0
             || option.supported_decoding.is_some()
             || !Self::is_bool_option_not_set(option.lock_after_session_end)
             || !Self::is_bool_option_not_set(option.show_remote_cursor)

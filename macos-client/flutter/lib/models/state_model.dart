@@ -70,6 +70,15 @@ class StateGlobal {
     fpsPreset[peerId] = fps;
   }
 
+  // 会话码率（会话级状态）：0 = 自动码率，>0 = 自定义码率（kbps）。
+  final RxMap<String, int> bitratePreset = <String, int>{}.obs;
+
+  int? getBitratePreset(String peerId) => bitratePreset[peerId];
+
+  void setBitratePreset(String peerId, int kbps) {
+    bitratePreset[peerId] = kbps;
+  }
+
   int get windowId => _windowId;
   RxBool get fullscreen => _fullscreen;
   bool get isMinimized => _isMinimized;

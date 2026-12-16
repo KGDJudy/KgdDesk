@@ -259,6 +259,13 @@ impl EncoderApi for HwRamEncoder {
         Ok(())
     }
 
+    fn set_bitrate_kbps(&mut self, kbps: u32) -> ResultType<()> {
+        let bitrate = Self::check_bitrate_range(&self.config, kbps.max(1));
+        self.encoder.set_bitrate(bitrate as _).ok();
+        self.bitrate = bitrate;
+        Ok(())
+    }
+
     fn bitrate(&self) -> u32 {
         self.bitrate
     }
