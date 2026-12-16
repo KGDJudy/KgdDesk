@@ -2854,7 +2854,11 @@ class _BitrateMenuState extends State<_BitrateMenu> {
   Future<void> _apply(int kbps) async {
     final ffi = widget.ffi;
     final peerId = widget.id;
-    final v = kbps.clamp(kMinCustomBitrateKbps, kMaxCustomBitrateKbps);
+    // 0 = 自动码率，必须原样下发；clamp 会把 0 抬到 kMinCustomBitrateKbps（5 Mbps），
+    // 结果点「自动码率」反而变成固定 5 Mbps。
+    final v = kbps <= 0
+        ? 0
+        : kbps.clamp(kMinCustomBitrateKbps, kMaxCustomBitrateKbps);
     try {
       await bind.sessionSetCustomBitrate(
           sessionId: ffi.sessionId, kbps: v);
@@ -2864,7 +2868,9 @@ class _BitrateMenuState extends State<_BitrateMenu> {
       return;
     }
     stateGlobal.setBitratePreset(peerId, v);
-    showToast('${translate('码率已设置')}: ${formatBitrateMbps(v)}');
+    showToast(v <= 0
+        ? translate('已切换到自动码率')
+        : '${translate('码率已设置')}: ${formatBitrateMbps(v)}');
   }
 
   @override

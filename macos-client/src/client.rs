@@ -3869,7 +3869,13 @@ impl LoginConfigHandler {
             .options
             .get("custom-bitrate")
             .and_then(|v| v.parse::<u32>().ok())
-            .map(|v| v.clamp(CUSTOM_BITRATE_MIN_KBPS, CUSTOM_BITRATE_MAX_KBPS))
+            .map(|v| {
+                if v == 0 {
+                    0
+                } else {
+                    v.clamp(CUSTOM_BITRATE_MIN_KBPS, CUSTOM_BITRATE_MAX_KBPS)
+                }
+            })
             .unwrap_or(0)
     }
 

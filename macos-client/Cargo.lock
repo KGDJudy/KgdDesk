@@ -7131,7 +7131,7 @@ dependencies = [
 
 [[package]]
 name = "rustdesk"
-version = "2.0.8"
+version = "2.0.9"
 dependencies = [
  "android-wakelock",
  "android_logger",

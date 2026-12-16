@@ -4,7 +4,7 @@
 
 **KgdDesk macOS client / host** · Flutter UI + Rust core · RustDesk-compatible protocol
 
-![Version](https://img.shields.io/badge/version-2.0.8-blue)
+![Version](https://img.shields.io/badge/version-2.0.9-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,8 +38,9 @@ Settings → Display: H.265 preferred, falling back to H.264 / VP9 when the peer
 
 ## Latest version
 
-**2.0.8** (build 23)
+**2.0.9** (build 24)
 
+- **Auto bitrate fix**: selecting "Auto bitrate" no longer turns into a fixed 5 Mbps. The Flutter `_apply` path clamped every value to `[5000, 500000]`, turning the auto sentinel `0` into `5000`, and Rust's `custom_bitrate_kbps()` applied the same clamp when reading the config. Zero is now passed through and treated as auto, restoring adaptive bitrate based on quality preset and network.
 - **Frame rate no longer stuck at 30**: auto mode now sends its cap (60 fps, never above the main display refresh rate) to the host, which defaults to 30 fps when `custom_fps` is absent; the initial rate starts at min(decode capacity × 5/6, cap) and climbs in +25% steps when the queue is shallow, stepping down only when decode capacity is insufficient or the queue exceeds ~1/5 s. The log line `Set fps to ... (cap, decode_cap, queue)` shows the decision.
 - **Latency / responsiveness**: switching quality presets no longer resets fps to 30; the queue-based down-step threshold moved from `decode_fps/2` (40 frames at 80 fps, effectively never) to about 1/5 s (at least 6 frames).
 - **Custom bitrate guardrails**: the default value is now 10 Mbps with 8/10/15/20/30 Mbps presets and a hint that 8–30 Mbps suits 1440p (50–500 Mbps measured 20–45 ms/frame decode, only 7–8 fps). For older hosts without `custom_bitrate`, the equivalent quality ratio is capped at 2.5× (about 8–9 Mbps at 1440p H.265) so large values no longer crush the host encoder.
