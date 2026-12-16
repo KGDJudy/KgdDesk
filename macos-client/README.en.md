@@ -4,7 +4,7 @@
 
 **KgdDesk macOS client / host** · Flutter UI + Rust core · RustDesk-compatible protocol
 
-![Version](https://img.shields.io/badge/version-2.0.4-blue)
+![Version](https://img.shields.io/badge/version-2.0.6-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,13 +38,14 @@ Settings → Display: H.265 preferred, falling back to H.264 / VP9 when the peer
 
 ## Latest version
 
-**2.0.4** (build 19)
+**2.0.6** (build 21)
 
+- **Decoding**: VideoToolbox frames stay as `CVPixelBuffer` all the way into the Flutter texture (zero copy). The 1440p hardware-frame → memory → texture round trip (~16 ms/frame) is gone; copy time is now under 1 ms.
+- **Frame rate**: the frame-rate cap never exceeds the main display refresh rate (no more pushing 90 fps at a 60 Hz panel); automatic adjustment moves in small ~10% steps instead of jumping, avoiding queue backlog and frame drops.
+- **Bitrate**: when the queue is idle and the measured receive rate is far below the target bitrate for the current quality preset, the client re-sends the quality preset so the host resets its adaptive bitrate immediately — no more long periods stuck at ~100 kB/s on a LAN.
 - **Audio**: the host captures system audio through ScreenCaptureKit loopback at 48 kHz stereo, falling back to the microphone (with a log line) when loopback is unavailable.
-- **Frame rate**: a fixed IDR every 90 frames; a dropped frame no longer forces an encoder rebuild. The video queue scales with local decode capacity.
 - **Capture**: when a Retina resolution exceeds the Intel VideoToolbox encoder limit, capture drops to the logical resolution (6K 6016×3384 → 3008×1692) instead of failing over to software VP9.
-- **Rendering**: the texture plugin reuses CVPixelBuffers and copies per row, removing a per-frame IOSurface allocation and fixing stride-mismatch tearing.
-- **Logging**: logging switch and history cleanup in About, next to the existing redacted log export.
+- **Logging**: logging switch and history cleanup in About; the `video perf:` line now includes `net=` (measured receive rate).
 
 ## Features
 
@@ -97,14 +98,14 @@ The host captures **system audio** by default (ScreenCaptureKit loopback, 48 kHz
 - The **logging switch** stops writes to disk; turn it back on before troubleshooting.
 - **Clear history** removes old log files and previous exports, keeping the current session log.
 
-The `video perf:` line on the controlling side reports `recv/show/drop/decode/convert/copy/frame/queue` and `cap=` (decode ceiling). If `show` stays below `recv` while `drop` grows, the bottleneck is local decoding, not the network.
+The `video perf:` line on the controlling side reports `recv/show/drop/decode/convert/copy/frame/queue`, `cap=` (decode ceiling) and `net=` (measured receive rate). If `show` stays below `recv` while `drop` grows, the bottleneck is local decoding, not the network. If the image is blurry while `net=` is far below the bitrate expected for the current quality preset, look for `image quality re-asserted` — the client automatically asks the host to restore its bitrate.
 
 ## Known limitations
 
 - Intel-only build; Apple silicon needs Rosetta 2. A universal binary is planned.
 - Not notarized by Apple, so the first launch needs manual approval.
 - Intel VideoToolbox encoding has a resolution ceiling (around 4096×2304); capture resolution is reduced automatically rather than falling back to software encoding.
-- Decoding still pays a hardware-frame → memory → texture copy, about 16 ms per 1440p frame, which caps the frame rate today. A zero-copy texture path is in progress.
+- Decoding goes through VideoToolbox (FFmpeg interface); the resulting `CVPixelBuffer` is handed to the Flutter texture zero-copy (compositing itself uses Metal inside FlutterMacOS). Frames are not yet bound directly as Metal textures via `CVMetalTextureCache`, which would need a custom render pipeline; this is not a bottleneck today.
 - The host supports the built-in display and input only; virtual displays are not implemented.
 
 ## Build from source

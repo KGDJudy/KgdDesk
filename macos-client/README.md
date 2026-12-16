@@ -4,7 +4,7 @@
 
 **KgdDesk macOS 客户端 / 被控端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-![Version](https://img.shields.io/badge/version-2.0.4-blue)
+![Version](https://img.shields.io/badge/version-2.0.6-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,19 +38,20 @@
 
 ## 当前版本
 
-**2.0.4**（构建号 19）
+**2.0.6**（构建号 21）
 
-- **声音**：被控端改用 ScreenCaptureKit 抓系统声音回环，48 kHz 立体声直通；拿不到回环时退回麦克风并记录日志。不再把麦克风噪音当成「系统声音」发给对端。
-- **帧率**：硬件编码器固定 90 帧一个 IDR（约 2 秒），丢帧后不必再推倒重建编码器；视频队列上限按本机解码能力自适应，不再每秒触发一次「丢帧 → 请关键帧 → 重建」。
+- **解码**：VideoToolbox 硬解出的 `CVPixelBuffer` 零拷贝直接交给 Flutter 纹理，不再经过「硬解帧 → 内存 → 纹理」回读，1440p 单帧拷贝从约 16 ms 降到 1 ms 以内，Mac 控 Mac / Mac 控 Windows 卡顿明显改善。
+- **帧率**：帧率上限不超过主屏刷新率（60Hz 屏不再催对端发 90fps）；自动调速改为每次最多 ±10% 小步逼近，消除帧率反复上下跳造成的队列积压与丢帧。
+- **码率**：队列空闲且实测速率远低于当前画质目标码率时，自动重发一次画质档位，让被控端立即恢复码率，局域网直连不再长时间停在 100 多 kB/s 的糊图。
+- **声音**：被控端用 ScreenCaptureKit 抓系统声音回环，48 kHz 立体声直通；拿不到回环时退回麦克风并记录日志。
 - **采集**：Intel Mac 的 VideoToolbox 硬编有分辨率上限，超出时自动退回逻辑分辨率采集（6K 屏 6016×3384 → 3008×1692），避免硬编失败后掉到 VP9 软编。
-- **渲染**：纹理插件改为复用 CVPixelBuffer 并按行宽拷贝，去掉每帧新分配 IOSurface 的开销，也修掉了行宽不匹配导致的紫屏。
-- **日志**：关于页新增日志开关与清除历史日志；导出日志仍是一键脱敏打包。
+- **日志**：关于页支持日志开关与清除历史日志；`video perf` 行追加 `net=` 实时接收速率。
 
 ## 功能
 
 - **连接**：兼容 RustDesk 的远程 ID、中继与 API 服务器，可填自建服务器与 Server Key；直连优先，失败自动走中继。
 - **画面**：H.265 优先，按对端能力回退 H.264 / VP9 / AV1 / VP8；GPU 纹理渲染，写入失败自动退回软件渲染；平滑（双线性）与清晰（最近邻）两种缩放滤波；默认原始尺寸或适应窗口。
-- **帧率**：可锁定帧率上限，实际输出受本机解码能力约束，不会为了凑帧堆积延迟。
+- **帧率**：可锁定帧率上限（不超过主屏刷新率），实际输出受本机解码能力约束，不会为了凑帧堆积延迟。
 - **声音**：系统声音回环（被控端）与麦克风两种来源，Opus 48 kHz 编码。
 - **键鼠**：1:1 物理位置与 Map 字符两种键盘模式（被控端用中文 / 日文输入法时要选 Map）；交换鼠标左右键、反转滚轮、指针速度调节，均即时生效。
 - **手柄**：把本机手柄的按键、摇杆与扳机原样转发到被控端，不做按键映射；摇杆死区默认 8%，可调。
@@ -105,14 +106,14 @@ xattr -dr com.apple.quarantine /Applications/KgdDesk.app
 - `日志开关`：关闭后不再写入本地日志，排查问题前记得重新打开。
 - `清除历史日志`：删除历史日志与旧导出包，保留当前会话日志。
 
-主控端日志里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue` 与 `cap=`（解码吞吐上限）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络。
+主控端日志里的 `video perf:` 一行包含 `recv/show/drop/decode/convert/copy/frame/queue`、`cap=`（解码吞吐上限）与 `net=`（实际接收速率）。`show` 长期低于 `recv`、`drop` 持续增长时，瓶颈通常在本机解码而不是网络；画面糊但 `net=` 远低于当前画质应有码率时，日志里会出现 `image quality re-asserted`，客户端会自动让被控端恢复码率。
 
 ## 已知限制
 
 - 发布包只有 Intel 单架构，Apple 芯片需安装 Rosetta 2；通用二进制（universal）在计划中。
 - 未做 Apple 公证，首次启动需手动放行，见「安装」第 3 步。
 - Intel Mac 的 VideoToolbox 硬编存在分辨率上限（约 4096×2304），超出时会自动降低采集分辨率，避免硬编失败后回退软编。
-- 解码仍有一层「硬解帧 → 内存 → 纹理」的搬运开销，1440p 约 16 ms/帧，是当前帧率上限的主要来源；零拷贝纹理路径在开发中。
+- 解码走 VideoToolbox（FFmpeg 接口），解码后的 `CVPixelBuffer` 已零拷贝进入 Flutter 纹理（纹理合成本身在 FlutterMacOS 内走 Metal）；尚未做到把解码结果直接绑定为 Metal 纹理（需要 `CVMetalTextureCache` 自建渲染管线），当前不是性能瓶颈。
 - 被控端只支持 macOS 自身的屏幕与输入，暂不支持虚拟显示器。
 
 ## 从源码构建
