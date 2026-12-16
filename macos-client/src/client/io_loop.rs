@@ -99,6 +99,9 @@ pub struct Remote<T: InvokeUiSession> {
     peer_info: ParsedPeerInfo,
     video_threads: HashMap<usize, VideoThread>,
     last_auto_fps: Option<usize>,
+    /// 连续多少次（每秒一次）「链路空闲但速度远低于画质档位目标」。
+    quality_low_ticks: u32,
+    last_quality_reassert: Option<Instant>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     last_record_state: bool,
     sent_close_reason: bool,
@@ -153,6 +156,8 @@ impl<T: InvokeUiSession> Remote<T> {
             peer_info: Default::default(),
             video_threads: Default::default(),
             last_auto_fps: None,
+            quality_low_ticks: 0,
+            last_quality_reassert: None,
             chroma: Default::default(),
             last_record_state: false,
             sent_close_reason: false,
@@ -393,7 +398,10 @@ impl<T: InvokeUiSession> Remote<T> {
                             fps_instant = Instant::now();
                             let mut speed = self.data_count.swap(0, Ordering::Relaxed);
                             speed = speed * 1000 / elapsed as usize;
-                            let speed = format!("{:.2}kB/s", speed as f32 / 1024 as f32);
+                            let speed_kbps = speed as f32 / 1024.0;
+                            crate::client::VIDEO_SPEED_KBPS
+                                .store(speed_kbps.round() as usize, Ordering::Relaxed);
+                            let speed = format!("{:.2}kB/s", speed_kbps);
 
                             let fps = self.video_threads.iter().map(|(k, v)| {
                                 // Correcting the inaccuracy of status_timer
@@ -402,7 +410,8 @@ impl<T: InvokeUiSession> Remote<T> {
                             self.video_threads.iter().for_each(|(_, v)| {
                                 *v.frame_count.write().unwrap() = 0;
                             });
-                            self.fps_control(direct, fps.clone(), &mut peer).await;
+                            self.fps_control(direct, fps.clone(), &mut peer, speed_kbps)
+                                .await;
                             let chroma = self.chroma.read().unwrap().clone();
                             let chroma = match chroma {
                                 Some(Chroma::I444) => "4:4:4",
@@ -1551,11 +1560,117 @@ impl<T: InvokeUiSession> Remote<T> {
     // Currently, this function only considers decoding speed and queue length, not network delay.
     // The controlled end can consider auto fps as the maximum decoding fps.
     #[inline]
+    /// 链路空闲但实测速度远低于当前画质档位应有的码率时，重发一次 image_quality。
+    ///
+    /// 被控端 ABR 在延迟抖动后会把码率比例砍得很低，且回升极慢（每 3 秒最多
+    /// +150kbps，还要求画面在动）——一次偶发积压就能让局域网画面长时间停在
+    /// 「100kB/s 糊图」。被控端收到 image_quality 会立刻把码率比例复位到该档位，
+    /// 所以这里在「队列空」的干净状态下补发一次，把恢复时间从几十秒缩到 1 秒。
+    async fn reassert_image_quality_if_needed(&mut self, peer: &mut Stream, speed_kbps: f32) {
+        // 队列里压着帧说明本地处理不过来（或链路真的拥塞），这时不要顶 ABR。
+        let max_q = self
+            .video_threads
+            .iter()
+            .map(|v| v.1.video_queue.read().unwrap().len())
+            .max()
+            .unwrap_or(0);
+        if max_q > 1 {
+            self.quality_low_ticks = 0;
+            return;
+        }
+        let Some(target_kbps) = self.expected_video_kbps() else {
+            self.quality_low_ticks = 0;
+            return;
+        };
+        if target_kbps < 600.0 {
+            // 目标本来就低（低画质/低分辨率），不足以区分「被 ABR 砍了」。
+            self.quality_low_ticks = 0;
+            return;
+        }
+        // speed 是含音频的总接收速率（kB/s），换算成 kbps。
+        let actual_kbps = speed_kbps * 8.0;
+        if actual_kbps >= target_kbps * 0.5 {
+            self.quality_low_ticks = 0;
+            return;
+        }
+        self.quality_low_ticks += 1;
+        if self.quality_low_ticks < 4 {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(last) = self.last_quality_reassert {
+            if now.duration_since(last).as_secs() < 8 {
+                return;
+            }
+        }
+        let msg = {
+            let lc = self.handler.lc.read().unwrap();
+            lc.image_quality_message()
+        };
+        let Some(msg) = msg else {
+            return;
+        };
+        allow_err!(peer.send(&msg).await);
+        self.last_quality_reassert = Some(now);
+        self.quality_low_ticks = 0;
+        log::info!(
+            "image quality re-asserted: speed {:.0} kB/s ({:.0} kbps) below target ~{:.0} kbps",
+            speed_kbps,
+            actual_kbps,
+            target_kbps
+        );
+    }
+
+    /// 当前画质档位 + 被控端分辨率 + 编码格式下，编码器应有的目标码率（kbps）。
+    /// 与 `libs/scrap/src/common/hwcodec.rs` 的 bitrate 公式保持一致。
+    fn expected_video_kbps(&self) -> Option<f32> {
+        let h264 = matches!(self.video_format, CodecFormat::H264);
+        let h265 = matches!(self.video_format, CodecFormat::H265);
+        if !h264 && !h265 {
+            return None;
+        }
+        let (w, h, ratio) = {
+            let lc = self.handler.lc.read().unwrap();
+            let pi = lc.peer_info.as_ref()?;
+            let disp = pi.displays.get(pi.current_display as usize)?;
+            if disp.width <= 0 || disp.height <= 0 {
+                return None;
+            }
+            let ratio = match lc.image_quality.as_str() {
+                "best" => scrap::codec::BR_BEST,
+                "balanced" => scrap::codec::BR_BALANCED,
+                "low" => scrap::codec::BR_SPEED,
+                "custom" => {
+                    let v = lc.custom_image_quality.first().copied().unwrap_or(50);
+                    ((v * 2) as f32 / 100.0).clamp(0.2, 40.0)
+                }
+                _ => scrap::codec::BR_BALANCED,
+            };
+            (disp.width as u32, disp.height as u32, ratio)
+        };
+        let base = scrap::codec::base_bitrate(w, h) as f32 * ratio;
+        let threshold = 2000.0;
+        let decay = 0.001;
+        let factor = if h264 {
+            if base > threshold {
+                1.0 + 1.0 / (1.0 + (base - threshold) * decay)
+            } else {
+                2.0
+            }
+        } else if base > threshold {
+            1.0 + 0.5 / (1.0 + (base - threshold) * decay)
+        } else {
+            1.5
+        };
+        Some(base * factor)
+    }
+
     async fn fps_control(
         &mut self,
         direct: bool,
         real_fps_map: HashMap<usize, i32>,
         peer: &mut Stream,
+        speed_kbps: f32,
     ) {
         self.video_threads.iter_mut().for_each(|(k, v)| {
             let real_fps = real_fps_map.get(k).cloned().unwrap_or_default();
@@ -1575,13 +1690,16 @@ impl<T: InvokeUiSession> Remote<T> {
         if custom_fps < 5 || custom_fps > 120 {
             custom_fps = 30;
         }
+        // 屏幕刷新率是硬上限：60Hz 屏上催被控端发 90fps 没意义，多的帧只会堆在
+        // 队列里 → 延迟涨 → 被控端 ABR 把码率砍到 100kB/s 量级（画面糊掉）。
+        {
+            let refresh = crate::client::max_video_fps();
+            if refresh > 0 {
+                custom_fps = custom_fps.min(refresh);
+            }
+        }
+        self.reassert_image_quality_if_needed(peer, speed_kbps).await;
         let inactive_threshold = 15;
-        let max_queue_len = self
-            .video_threads
-            .iter()
-            .map(|v| v.1.video_queue.read().unwrap().len())
-            .max()
-            .unwrap_or_default();
         let min_decode_fps = self
             .video_threads
             .iter()
@@ -1627,7 +1745,8 @@ impl<T: InvokeUiSession> Remote<T> {
             }
             if len <= 1 {
                 ctl.idle_counter += 1;
-                if ctl.idle_counter > 3 && last_auto_fps + 3 <= limited_fps {
+                // 连续 5 秒队列都是空的才肯加一点，避免刚加完就被突发打回原形。
+                if ctl.idle_counter > 5 && last_auto_fps + 4 <= limited_fps {
                     return Some(true);
                 }
             }
@@ -1640,14 +1759,25 @@ impl<T: InvokeUiSession> Remote<T> {
         let should_decrease = trendings.iter().any(|v| *v == Some(false));
         let should_increase = !should_decrease && trendings.iter().any(|v| *v == Some(true));
         if last_auto_fps.is_none() || should_decrease || should_increase {
-            // limited_fps to ensure decoding is faster than encoding
-            let mut auto_fps = limited_fps;
-            if should_decrease && limited_fps < max_queue_len {
-                auto_fps = limited_fps / 2;
-            }
-            if auto_fps < 1 {
-                auto_fps = 1;
-            }
+            // 小步逼近：以前一有波动就直接跳到 limited_fps 或腰斩到 limited_fps/2，
+            // 日志里就是 Set fps 68→90→68→79→90 来回摆，每一次上冲都把队列打满，
+            // 丢帧等关键帧 + 延迟尖峰，被控端 ABR 正好据此砍码率。
+            let auto_fps = match last_auto_fps {
+                // 起始帧率别贴理论极限，先用 30。
+                None => limited_fps.min(30),
+                Some(cur) if should_decrease => {
+                    let cur = cur.max(5);
+                    // 一次最多降 10%（至少 2 帧），不再腰斩。
+                    cur.saturating_sub((cur / 10).max(2))
+                        .min(limited_fps)
+                        .max(5)
+                }
+                Some(cur) => {
+                    // 一次最多升 10%（至少 2 帧），不超过解码能力上限。
+                    (cur + (cur / 10).max(2)).min(limited_fps)
+                }
+            };
+            let auto_fps = auto_fps.max(1);
             if Some(auto_fps) != last_auto_fps {
                 let mut misc = Misc::new();
                 // 用 AutoAdjustFps 而不是 OptionMessage.custom_fps：后者是「用户要求」，

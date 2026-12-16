@@ -140,6 +140,28 @@ pub fn major_version() -> u32 {
     unsafe { majorVersion() }
 }
 
+/// 主显示器刷新率（Hz）。60Hz 屏上把被控端帧率催到 90 没有意义：多出来的帧
+/// 只会堆在解码/显示队列里，延迟一涨被控端 ABR 就砍码率（画面糊掉）。
+/// 拿不到时回退 60（macOS 上常见值）。
+pub fn main_display_refresh_hz() -> u32 {
+    static CACHE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| unsafe {
+        let mode = scrap::quartz::ffi::CGDisplayCopyDisplayMode(
+            scrap::quartz::ffi::CGMainDisplayID(),
+        );
+        if mode.is_null() {
+            return 60;
+        }
+        let hz = scrap::quartz::ffi::CGDisplayModeGetRefreshRate(mode);
+        scrap::quartz::ffi::CFRelease(mode);
+        if (24.0..=240.0).contains(&hz) {
+            hz.round() as u32
+        } else {
+            60
+        }
+    })
+}
+
 pub(crate) fn is_host_unreachable_error(err: &hbb_common::anyhow::Error) -> bool {
     err.chain().any(|cause| {
         cause

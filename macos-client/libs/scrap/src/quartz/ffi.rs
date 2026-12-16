@@ -178,6 +178,8 @@ extern "C" {
     pub fn CGDisplayStreamStop(displayStream: CGDisplayStreamRef) -> CGError;
 
     pub fn CGMainDisplayID() -> u32;
+    pub fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
+    pub fn CGDisplayModeGetRefreshRate(mode: *mut c_void) -> f64;
     pub fn CGDisplayPixelsWide(display: u32) -> usize;
     pub fn CGDisplayPixelsHigh(display: u32) -> usize;
 

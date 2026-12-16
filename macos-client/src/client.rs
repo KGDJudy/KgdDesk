@@ -277,6 +277,29 @@ pub static VIDEO_DROPPED_FRAMES: std::sync::atomic::AtomicUsize =
 /// 同周期内真正写进纹理（显示了）的帧数——这才是用户看到的帧率。
 pub static VIDEO_SHOWN_FRAMES: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
+/// io_loop 每秒统计的实际接收速率（kB/s），给视频线程的 perf 日志用。
+pub static VIDEO_SPEED_KBPS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// 本机主屏刷新率（Hz）。非 macOS 返回 0 表示不封顶。
+///
+/// 被控端帧率超过本机屏幕刷新率没有任何收益：多出来的帧只能堆在队列里，
+/// 延迟涨上去之后被控端 ABR 会把码率砍到脚底下（画面糊、速度 100kB/s 左右）。
+pub fn max_video_fps() -> usize {
+    #[cfg(target_os = "macos")]
+    {
+        let hz = crate::platform::macos::main_display_refresh_hz() as usize;
+        if (24..=240).contains(&hz) {
+            hz
+        } else {
+            60
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        0
+    }
+}
 const MAX_DECODE_FAIL_COUNTER: usize = 3;
 
 pub const LOGIN_MSG_PASSWORD_EMPTY: &str = "Empty Password";
@@ -3603,6 +3626,10 @@ impl LoginConfigHandler {
                 if !allow_more && custom_fps > 30 {
                     custom_fps = 30;
                 }
+                let cap = crate::client::max_video_fps() as i32;
+                if cap > 0 && custom_fps > cap {
+                    custom_fps = cap;
+                }
                 msg.custom_fps = custom_fps;
                 *self.custom_fps.lock().unwrap() = Some(custom_fps as _);
                 // 上次退出版本就是手动帧率的话，这次连接继续按手动处理（不自动下调）。
@@ -3784,6 +3811,39 @@ impl LoginConfigHandler {
         res
     }
 
+    /// 只带 image_quality 的 OptionMessage。
+    ///
+    /// 被控端的 ABR 在延迟抖动后会把码率比例砍得很低，而且回升极慢（每 3 秒
+    /// 最多 +150kbps），局域网里也会被一次偶发积压拖成「100kB/s 糊图」。
+    /// 被控端收到 image_quality 会把码率比例立刻复位到当前档位，所以链路空闲
+    /// 但速度明显低于目标时，客户端把当前档位重发一次即可马上恢复清晰。
+    pub fn image_quality_message(&self) -> Option<Message> {
+        let q = self.image_quality.clone();
+        let mut msg = Message::new();
+        let mut misc = Misc::new();
+        if let Some(q) = self.get_image_quality_enum(&q, false) {
+            misc.set_option(OptionMessage {
+                image_quality: q.into(),
+                ..Default::default()
+            });
+        } else if q == "custom" {
+            let config = self.load_config();
+            let quality = if config.custom_image_quality.is_empty() {
+                50
+            } else {
+                config.custom_image_quality[0]
+            };
+            misc.set_option(OptionMessage {
+                custom_image_quality: quality << 8,
+                ..Default::default()
+            });
+        } else {
+            return None;
+        }
+        msg.set_misc(misc);
+        Some(msg)
+    }
+
     pub fn save_trackpad_speed(&mut self, speed: i32) {
         let mut config = self.load_config();
         config.trackpad_speed = speed;
@@ -3796,6 +3856,16 @@ impl LoginConfigHandler {
     /// * `save_config` - Save the config. `true` is a user-initiated choice from the
     ///   "Frame rate" menu, which pins the value and turns auto-adjust off.
     pub fn set_custom_fps(&mut self, fps: i32, save_config: bool) -> Message {
+        // 不要向被控端要超过本机屏幕刷新率的帧率：多出来的帧只会堆在队列里，
+        // 延迟一涨被控端 ABR 就把码率砍到脚底（画面糊成 100kB/s 量级）。
+        let mut fps = fps;
+        if fps > 0 && save_config {
+            let cap = crate::client::max_video_fps() as i32;
+            if cap > 0 && fps > cap {
+                log::info!("custom fps {} exceeds display refresh {}, clamped", fps, cap);
+                fps = cap;
+            }
+        }
         let mut misc = Misc::new();
         misc.set_option(OptionMessage {
             // protobuf 里 `custom_fps == 0` 是「字段没设」的默认值，被控端会直接忽略，
@@ -4341,7 +4411,7 @@ pub fn start_video_thread<F, T>(
                                             log::info!(
                                                 // cap 是「解码吞吐上限」（单帧耗时换算），不是实际帧率；
                                                 // 实际用户看到的帧率看 show。
-                                                "video perf: recv={:.0}/s show={:.0}/s cap={:?} drop={} decode={:.1}ms convert={:.1}ms copy={:.1}ms frame={:.1}ms queue={} size={}x{}",
+                                                "video perf: recv={:.0}/s show={:.0}/s cap={:?} drop={} decode={:.1}ms convert={:.1}ms copy={:.1}ms frame={:.1}ms queue={} size={}x{} net={}kB/s",
                                                 recv as f64 / secs,
                                                 show as f64 / secs,
                                                 *fps.read().unwrap(),
@@ -4353,6 +4423,8 @@ pub fn start_video_thread<F, T>(
                                                 video_queue.read().unwrap().len(),
                                                 handler.rgb.w,
                                                 handler.rgb.h,
+                                                crate::client::VIDEO_SPEED_KBPS
+                                                    .load(std::sync::atomic::Ordering::Relaxed),
                                             );
                                         }
                                     }
