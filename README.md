@@ -100,8 +100,8 @@ Android 7.0（API 24）及以上的手机 / 平板客户端与被控端二合一
 | [`windows-client/`](windows-client/README.md) | Windows 客户端 / 被控端（含虚拟显示器 VDD） | Windows | 已开源 |
 | [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 已开源 |
 | [`ipados-client/`](ipados-client/README.md) | iPadOS 控制端（TrollStore 安装，iPadOS 16+） | iPadOS | 已开源 |
-| [`kaihong-client/`](kaihong-client/README.md) | KaihongOS 客户端 / 被控端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | KaihongOS / HarmonyOS PC（x86_64） | 已发布 |
-| [`android-client/`](android-client/README.md) | Android 客户端 / 被控端（Flutter + Kotlin 原生 + Rust 核心） | Android 7.0+ 手机 / 平板 | 已发布 |
+| [`kaihong-client/`](kaihong-client/README.md) | KaihongOS 客户端 / 被控端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | KaihongOS / HarmonyOS PC（x86_64） | 已已开源 |
+| [`android-client/`](android-client/README.md) | Android 客户端 / 被控端（Flutter + Kotlin 原生 + Rust 核心） | Android 7.0+ 手机 / 平板 | 已已开源 |
 
 当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端**、**iPadOS 控制端**、**KaihongOS 客户端 / 被控端** 与 **Android 客户端 / 被控端**；各端安装包均见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)（iPadOS 端为未签名 IPA，经 TrollStore 侧载，iPadOS 16+，只做控制端；KaihongOS 端为 x86_64 HAP，要求 KaihongOS 6.0+；Android 端为 APK，要求 Android 7.0+，含通用包与 arm64-v8a / armeabi-v7a / x86_64 分发包），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)、[kaihong-client/README.md](kaihong-client/README.md)、[android-client/README.md](android-client/README.md)。
 
