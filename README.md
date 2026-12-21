@@ -76,6 +76,22 @@ KgdDesk 远控 KaihongOS 被控端实拍，实时状态浮层显示速率、帧�
 
 <img src="docs/screenshots/kaihong-connect.png" width="700" alt="KaihongOS 客户端 · 连接页">
 
+### Android 客户端 / 被控端（v1.0）
+
+Android 7.0（API 24）及以上的手机 / 平板客户端与被控端二合一，被控服务默认关闭、按需授权，界面预览：
+
+本机被控 —— 被控服务默认关闭；在「本机被控」页手动打开总开关并完成通知 / 悬浮窗 / 录屏授权后才会运行。页面显示运行状态、权限徽章（屏幕录制 / 输入控制 / 音频录制）、本机 ID、一次性密码与固定密码操作（ID 与密码已打码）：
+
+<img src="docs/screenshots/android-host.png" width="360" alt="Android 被控端 · 本机被控">
+
+远控实拍 —— Windows 控制端连接 Android 被控端（ID 已打码）：
+
+<img src="docs/screenshots/android-remote-control.png" width="820" alt="Android 被控端 · 远控实拍">
+
+设置 → 关于 —— 版本 1.0、构建日期、指纹、本机 ID、隐私声明、导出日志 / 日志开关 / 清除历史日志：
+
+<img src="docs/screenshots/android-about.png" width="360" alt="Android 客户端 · 设置与关于">
+
 ## 子项目
 
 | 目录 | 说明 | 平台 | 状态 |
@@ -85,8 +101,9 @@ KgdDesk 远控 KaihongOS 被控端实拍，实时状态浮层显示速率、帧�
 | [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 已开源 |
 | [`ipados-client/`](ipados-client/README.md) | iPadOS 控制端（TrollStore 安装，iPadOS 16+） | iPadOS | 已开源 |
 | [`kaihong-client/`](kaihong-client/README.md) | KaihongOS 客户端 / 被控端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | KaihongOS / HarmonyOS PC（x86_64） | 已发布 |
+| [`android-client/`](android-client/README.md) | Android 客户端 / 被控端（Flutter + Kotlin 原生 + Rust 核心） | Android 7.0+ 手机 / 平板 | 已发布 |
 
-当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端**、**iPadOS 控制端** 与 **KaihongOS 客户端 / 被控端**；各端安装包均见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)（iPadOS 端为未签名 IPA，经 TrollStore 侧载，iPadOS 16+，只做控制端；KaihongOS 端为 x86_64 HAP，要求 KaihongOS 6.0+），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)、[kaihong-client/README.md](kaihong-client/README.md)。
+当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端**、**iPadOS 控制端**、**KaihongOS 客户端 / 被控端** 与 **Android 客户端 / 被控端**；各端安装包均见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)（iPadOS 端为未签名 IPA，经 TrollStore 侧载，iPadOS 16+，只做控制端；KaihongOS 端为 x86_64 HAP，要求 KaihongOS 6.0+；Android 端为 APK，要求 Android 7.0+，含通用包与 arm64-v8a / armeabi-v7a / x86_64 分发包），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)、[kaihong-client/README.md](kaihong-client/README.md)、[android-client/README.md](android-client/README.md)。
 
 ## 鸿蒙版客户端能力概览
 
@@ -175,6 +192,18 @@ KaihongOS 6.0 及以上（x86_64 桌面版）客户端与被控端合一：既�
 - 键鼠事件注入到本机，控制端与被控端共用同一套输入映射
 - 诊断：一键导出 `KgdDesk-diagnostic-Kaihong-<时间戳>.txt`，记录权限、采集、连接生命周期与脱敏后的引擎日志
 
+## Android 客户端 / 被控端能力概览
+
+Android 7.0（API 24）及以上的手机 / 平板，客户端与被控端合一：界面为 Flutter（底部「连接 / 本机被控 / 设置」三页，主题色与图标沿用 KgdDesk 鸿蒙版 / KaihongOS 版），编解码、协议与网络核心为 Rust，屏幕采集、无障碍输入注入与前台服务由 Kotlin 原生层实现。**当前版本 1.0**（versionName `1.0`，通用包 versionCode `10000000`）。
+
+- 连接 RustDesk 兼容的远程 ID，支持自建 ID / 中继 / API 服务器与 Server Key；已保存连接、扫码连接、文件管理、查看摄像头
+- **被控默认关闭**：应用启动不会自动拉起被控服务，开机自启默认关闭；必须在「本机被控」页手动打开总开关，依次完成通知权限、悬浮窗权限与确认提示，再由系统 MediaProjection 弹出录屏授权，授权成功后才会启动前台服务；任一授权被拒绝都不会启动，关闭开关即停止
+- 被控端显示本机 ID、一次性密码（可刷新）与固定密码设置，支持重启被控服务；权限徽章实时显示屏幕采集 / 输入控制 / 音频采集状态
+- 屏幕采集走 MediaProjection + VirtualDisplay + ImageReader，采集帧交由 Rust 核心编码；远程键鼠通过无障碍服务「KgdDesk 输入控制」注入
+- 可被 Windows / macOS / 鸿蒙版 / KaihongOS 等 RustDesk 兼容客户端控制
+- 关于与日志：版本、构建日期、设备指纹、ID、隐私声明，导出日志 / 日志开关 / 清除历史日志
+- 三种 ABI：arm64-v8a、armeabi-v7a、x86_64（通用包包含全部）
+
 ## 构建
 
 - 鸿蒙版客户端：[harmony-client/README.md](harmony-client/README.md#构建)
@@ -182,6 +211,7 @@ KaihongOS 6.0 及以上（x86_64 桌面版）客户端与被控端合一：既�
 - macOS 客户端：[macos-client/README.md](macos-client/README.md#从源码构建)
 - iPadOS 控制端：[ipados-client/README.md](ipados-client/README.md#从源码构建)
 - KaihongOS 客户端 / 被控端：[kaihong-client/README.md](kaihong-client/README.md#安装)
+- Android 客户端 / 被控端：[android-client/README.md](android-client/README.md#从源码构建)
 
 ## 致谢
 
@@ -190,6 +220,8 @@ KaihongOS 6.0 及以上（x86_64 桌面版）客户端与被控端合一：既�
 The HarmonyOS client is mainly a recompilation and secondary development based on “芝麻远控” (StarRustDesk by oliverhy) and the original RustDesk. Special thanks to oliverhy for the great support and assistance.
 
 本项目的 KaihongOS 客户端 / 被控端沿用鸿蒙版客户端的界面风格与工程结构，被控端屏幕采集、键鼠注入与远程协议基于原版 RustDesk 核心二次开发。
+
+本项目的 Android 客户端 / 被控端基于原版 RustDesk 的 Flutter 客户端与 Rust 核心二次开发，界面风格与配色参考 KgdDesk 鸿蒙版 / KaihongOS 客户端，被控端屏幕采集、无障碍输入注入与前台服务在 RustDesk Android 端基础上调整而来。
 
 本项目的 Windows 被控端主要以 **Foundation Sunshine**（[AlkaidLab/foundation-sunshine](https://github.com/AlkaidLab/foundation-sunshine)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发，其编解码链路、低延迟编码参数与虚拟显示器方案（ZakoVDD，[qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)）为本次改动提供了主要参考。
 

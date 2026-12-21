@@ -74,6 +74,22 @@ Connect page — remote ID input and connection options, saved connections (grou
 
 <img src="docs/screenshots/kaihong-connect.png" width="700" alt="KaihongOS client · connect page">
 
+### Android client / host (v1.0)
+
+All-in-one client and host for Android 7.0+ (API 24) phones and tablets — host mode is off by default and requires explicit consent:
+
+Host mode — the host service is off by default; it starts only after the user flips the master switch on the Host page and completes notification / overlay / screen-capture consent. The page shows service status, permission badges (screen capture / input control / audio capture), the local ID, one-time password and fixed-password actions (ID and passwords masked):
+
+<img src="docs/screenshots/android-host.png" width="360" alt="Android host · host mode">
+
+A live remote session from a Windows controller into the Android host (ID masked):
+
+<img src="docs/screenshots/android-remote-control.png" width="820" alt="Android host · live remote session">
+
+Settings → About — version 1.0, build date, fingerprint, local ID, privacy statement, export logs / log switch / clear history:
+
+<img src="docs/screenshots/android-about.png" width="360" alt="Android client · settings and about">
+
 ## Sub-projects
 
 | Directory | Description | Platform | Status |
@@ -83,8 +99,9 @@ Connect page — remote ID input and connection options, saved connections (grou
 | [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Released |
 | [`ipados-client/`](ipados-client/README.md) | iPadOS viewer client (TrollStore install, iPadOS 16+) | iPadOS | Released |
 | [`kaihong-client/`](kaihong-client/README.md) | KaihongOS client / host (ArkTS/ArkUI + C++ NAPI + Rust core) | KaihongOS / HarmonyOS PC (x86_64) | Released |
+| [`android-client/`](android-client/README.md) | Android client / host (Flutter + Kotlin native + Rust core) | Android 7.0+ phones / tablets | Released |
 
-The **HarmonyOS client**, the **Windows host**, the **macOS client**, the **iPadOS viewer client** and the **KaihongOS client / host** are published here. All packages are available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS one ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only), and the KaihongOS one is an x86_64 HAP requiring KaihongOS 6.0+. See [macos-client/README.md](macos-client/README.md), [ipados-client/README.md](ipados-client/README.md) and [kaihong-client/README.md](kaihong-client/README.md) for capabilities and build steps.
+The **HarmonyOS client**, the **Windows host**, the **macOS client**, the **iPadOS viewer client**, the **KaihongOS client / host** and the **Android client / host** are published here. All packages are available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS one ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only), the KaihongOS one is an x86_64 HAP requiring KaihongOS 6.0+, and the Android one ships as APKs requiring Android 7.0+ (a universal build plus arm64-v8a / armeabi-v7a / x86_64 split builds). See [macos-client/README.md](macos-client/README.md), [ipados-client/README.md](ipados-client/README.md), [kaihong-client/README.md](kaihong-client/README.md) and [android-client/README.md](android-client/README.md) for capabilities and build steps.
 
 ## HarmonyOS client highlights
 
@@ -173,6 +190,18 @@ The KaihongOS end (KaihongOS 6.0+, x86_64 desktop) is client and host in one: it
 - Keyboard and mouse events injected locally; controller and host share the same input mapping
 - Diagnostics: one-tap export of `KgdDesk-diagnostic-Kaihong-<timestamp>.txt` covering permissions, capture, connection lifecycle and the redacted engine log tail
 
+## Android client / host highlights
+
+All-in-one client and host for Android 7.0+ (API 24) phones and tablets. The UI is Flutter with three bottom tabs (Connect / Host / Settings) and the KgdDesk HarmonyOS / KaihongOS look; codecs, protocol and networking live in Rust; screen capture, accessibility input injection and the foreground service are implemented in Kotlin. **Current version 1.0** (versionName `1.0`, universal versionCode `10000000`).
+
+- Connects to RustDesk-compatible remote IDs; supports custom ID / relay / API servers and a server key; saved connections, QR-code connect, file manager and camera viewer
+- **Host mode is off by default**: launching the app never starts the host service, and start-on-boot is off by default. The user must enable the master switch on the Host page, grant notification and overlay permissions, confirm the prompt, and approve the system MediaProjection screen-capture dialog; the foreground host service starts only after every step succeeds and stops when the switch is turned off
+- Shows the local ID, one-time password (refreshable) and fixed-password setting, plus restart host service; permission badges report screen capture / input control / audio capture status
+- Screen capture via MediaProjection + VirtualDisplay + ImageReader with frames encoded by the Rust core; remote keyboard and mouse input injected through the "KgdDesk Input" accessibility service
+- Controllable from Windows / macOS / HarmonyOS / KaihongOS and other RustDesk-compatible clients
+- About & logs: version, build date, device fingerprint, ID, privacy statement, export logs / log switch / clear history
+- Three ABIs: arm64-v8a, armeabi-v7a, x86_64 (universal build includes all)
+
 ## Build
 
 - HarmonyOS client: [harmony-client/README.md](harmony-client/README.md#构建)
@@ -180,12 +209,15 @@ The KaihongOS end (KaihongOS 6.0+, x86_64 desktop) is client and host in one: it
 - macOS client: [macos-client/README.md](macos-client/README.md#从源码构建)
 - iPadOS viewer client: [ipados-client/README.md](ipados-client/README.md#build-from-source)
 - KaihongOS client / host: [kaihong-client/README.md](kaihong-client/README.md#安装)
+- Android client / host: [android-client/README.md](android-client/README.md#从源码构建)
 
 ## Acknowledgements
 
 The HarmonyOS client is mainly a recompilation and secondary development based on "芝麻远控" ([oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Special thanks to **oliverhy**, the author of 芝麻远控, for the great support and assistance.
 
 The KaihongOS client / host follows the UI style and project structure of the HarmonyOS client, with host-side screen capture, input injection and remote protocol built on the original RustDesk core.
+
+The Android client / host is a recompilation and secondary development based on the original RustDesk Flutter client and Rust core, with the UI style and palette following the KgdDesk HarmonyOS / KaihongOS clients; host-side screen capture, accessibility input injection and the foreground service are adapted from the RustDesk Android implementation.
 
 The Windows host is mainly a recompilation and secondary development based on [Foundation Sunshine](https://github.com/AlkaidLab/foundation-sunshine) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Its codec pipeline, low-latency encoding parameters and virtual display approach (ZakoVDD, [qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)) served as the main reference for this work.
 

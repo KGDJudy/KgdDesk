@@ -1,0 +1,11 @@
+[package]
+name = "arboard"
+version = "3.4.0"
+edition = "2018"
+description = "OHOS stub for arboard (clipboard), keeps the API surface but never touches a real clipboard"
+license = "MIT"
+
+[dependencies]
+
+[features]
+wayland-data-control = []

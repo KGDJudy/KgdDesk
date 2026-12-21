@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">KgdDesk</string>
+    <string name="input_service_label">KgdDesk 输入控制</string>
+    <string name="accessibility_service_description">允许其他设备在 KgdDesk 被控服务开启后，通过虚拟触摸与按键控制这台设备</string>
+    <string name="foreground_service_special_use_subtype">保持 KgdDesk 被控服务在用户明确开启并授权后可用，并在授权前不会开始屏幕采集。</string>
+</resources>
