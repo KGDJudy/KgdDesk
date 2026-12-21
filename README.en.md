@@ -94,12 +94,12 @@ Settings → About — version 1.0, build date, fingerprint, local ID, privacy s
 
 | Directory | Description | Platform | Status |
 | --- | --- | --- | --- |
-| [`harmony-client/`](harmony-client/README.md) | HarmonyOS client (ArkTS/ArkUI + C++ NAPI + Rust core) | HarmonyOS phones / tablets | Released |
-| [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Released |
-| [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Released |
-| [`ipados-client/`](ipados-client/README.md) | iPadOS viewer client (TrollStore install, iPadOS 16+) | iPadOS | Released |
-| [`kaihong-client/`](kaihong-client/README.md) | KaihongOS client / host (ArkTS/ArkUI + C++ NAPI + Rust core) | KaihongOS / HarmonyOS PC (x86_64) | Released |
-| [`android-client/`](android-client/README.md) | Android client / host (Flutter + Kotlin native + Rust core) | Android 7.0+ phones / tablets | Released |
+| [`harmony-client/`](harmony-client/README.md) | HarmonyOS client (ArkTS/ArkUI + C++ NAPI + Rust core) | HarmonyOS phones / tablets | Open source |
+| [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Open source |
+| [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Open source |
+| [`ipados-client/`](ipados-client/README.md) | iPadOS viewer client (TrollStore install, iPadOS 16+) | iPadOS | Open source |
+| [`kaihong-client/`](kaihong-client/README.md) | KaihongOS client / host (ArkTS/ArkUI + C++ NAPI + Rust core) | KaihongOS / HarmonyOS PC (x86_64) | Open source |
+| [`android-client/`](android-client/README.md) | Android client / host (Flutter + Kotlin native + Rust core) | Android 7.0+ phones / tablets | Open source |
 
 The **HarmonyOS client**, the **Windows host**, the **macOS client**, the **iPadOS viewer client**, the **KaihongOS client / host** and the **Android client / host** are published here. All packages are available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS one ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only), the KaihongOS one is an x86_64 HAP requiring KaihongOS 6.0+, and the Android one ships as APKs requiring Android 7.0+ (a universal build plus arm64-v8a / armeabi-v7a / x86_64 split builds). See [macos-client/README.md](macos-client/README.md), [ipados-client/README.md](ipados-client/README.md), [kaihong-client/README.md](kaihong-client/README.md) and [android-client/README.md](android-client/README.md) for capabilities and build steps.
 
