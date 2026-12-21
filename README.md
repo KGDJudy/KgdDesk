@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 简体中文
 
-KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端、macOS 客户端、iPadOS 控制端与鸿蒙 PC 被控端，面向游戏串流、日常远控和现场排障场景。
+KgdDesk 是一套自用的远程桌面软件，覆盖鸿蒙手机/平板控制端、Windows 被控端、macOS 客户端、iPadOS 控制端与 KaihongOS / 鸿蒙 PC 客户端 / 被控端，面向游戏串流、日常远控和现场排障场景。
 
 KgdDesk is a self-hosted remote desktop suite: a HarmonyOS phone/tablet client, a Windows host, a macOS client, an iPadOS client, and a HarmonyOS PC host.
 
@@ -56,6 +56,26 @@ KgdDesk macOS 客户端 v2.0.4 设置界面：
 
 ![macOS 编解码设置](docs/screenshots/macos-settings-codec.png)
 
+### KaihongOS 客户端 / 被控端（v1.0）
+
+KaihongOS 6.0 及以上（x86_64 桌面版）客户端 / 被控端二合一，远控、设置与本机被控界面预览：
+
+KgdDesk 远控 KaihongOS 被控端实拍，实时状态浮层显示速率、帧率、延迟、目标码率与编码：
+
+<img src="docs/screenshots/kaihong-remote-control.jpg" width="880" alt="KaihongOS 客户端 / 被控端 · 远控实拍">
+
+设置 → 远控体验 —— 分辨率、帧率、解码方式、超分辨率、体感助手、翻转 A/B、X/Y、显示本地鼠标指针、播放远端声音与音频采样率：
+
+<img src="docs/screenshots/kaihong-settings-remote.png" width="700" alt="KaihongOS 客户端 · 设置与远控体验">
+
+本机被控 —— 被控服务运行状态、本机 ID、临时密码与固定密码、设置固定密码 / 刷新临时密码 / 重新启动被控服务（ID 与密码已打码）：
+
+<img src="docs/screenshots/kaihong-host.png" width="700" alt="KaihongOS 被控端 · 本机被控">
+
+连接页 —— 连接远端、已保存连接（分组 / 排序 / 搜索 / 备份）与局域网设备：
+
+<img src="docs/screenshots/kaihong-connect.png" width="700" alt="KaihongOS 客户端 · 连接页">
+
 ## 子项目
 
 | 目录 | 说明 | 平台 | 状态 |
@@ -64,9 +84,9 @@ KgdDesk macOS 客户端 v2.0.4 设置界面：
 | [`windows-client/`](windows-client/README.md) | Windows 客户端 / 被控端（含虚拟显示器 VDD） | Windows | 已开源 |
 | [`macos-client/`](macos-client/README.md) | macOS 客户端 / 被控端 | macOS | 已开源 |
 | [`ipados-client/`](ipados-client/README.md) | iPadOS 控制端（TrollStore 安装，iPadOS 16+） | iPadOS | 已开源 |
-| `kaihong-client/` | 鸿蒙 PC 客户端 / 被控端 | KaihongOS / HarmonyOS PC | 规划中 |
+| [`kaihong-client/`](kaihong-client/README.md) | KaihongOS 客户端 / 被控端（ArkTS/ArkUI + C++ NAPI + Rust 核心） | KaihongOS / HarmonyOS PC（x86_64） | 已发布 |
 
-当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端** 与 **iPadOS 控制端**；macOS 与 iPadOS 安装包均见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)（iPadOS 端为未签名 IPA，经 TrollStore 侧载，iPadOS 16+，只做控制端），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)。
+当前仓库已开放 **鸿蒙版客户端**、**Windows 被控端**、**macOS 客户端**、**iPadOS 控制端** 与 **KaihongOS 客户端 / 被控端**；各端安装包均见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)（iPadOS 端为未签名 IPA，经 TrollStore 侧载，iPadOS 16+，只做控制端；KaihongOS 端为 x86_64 HAP，要求 KaihongOS 6.0+），能力与构建说明见 [macos-client/README.md](macos-client/README.md)、[ipados-client/README.md](ipados-client/README.md)、[kaihong-client/README.md](kaihong-client/README.md)。
 
 ## 鸿蒙版客户端能力概览
 
@@ -143,18 +163,33 @@ Steam 大屏模式下叠加屏幕虚拟手柄（14.4 MB/s、87 fps、延迟 20 m
 
 <img src="docs/screenshots/ipados-session-menu.jpg" width="760" alt="iPadOS 控制端 · 会话菜单">
 
+## KaihongOS 客户端 / 被控端能力概览
+
+KaihongOS 6.0 及以上（x86_64 桌面版）客户端与被控端合一：既能连接别人的 RustDesk 兼容 ID，也能让这台机器被 Windows / macOS / 鸿蒙版等客户端控制。界面为 ArkTS/ArkUI，采集、编解码、协议与输入注入核心在 Rust 层。**当前版本 1.0**（versionCode `10000000`）。
+
+- 连接兼容 RustDesk 的远程 ID，支持自建 ID / 中继 / API 服务器与 Server Key；直连优先，失败自动走中继
+- 已保存连接支持分组、排序、搜索与备份，并提供局域网设备发现
+- 远控体验可调：分辨率、帧率上限、解码方式、超分辨率、体感助手、翻转 A/B 与 X/Y、显示本地鼠标指针、播放远端声音与音频采样率
+- 被控端启动后自动运行被控服务，显示本机 ID、临时密码与固定密码，支持设置固定密码、刷新临时密码、重新启动被控服务
+- 屏幕采集基于 AVScreenCapture 原始 RGBA 流，关闭系统内容选择 Picker，并通过系统签名与 ACL 申请隐私授权豁免，连接后直接出画面
+- 键鼠事件注入到本机，控制端与被控端共用同一套输入映射
+- 诊断：一键导出 `KgdDesk-diagnostic-Kaihong-<时间戳>.txt`，记录权限、采集、连接生命周期与脱敏后的引擎日志
+
 ## 构建
 
 - 鸿蒙版客户端：[harmony-client/README.md](harmony-client/README.md#构建)
 - Windows 被控端：[windows-client/README.md](windows-client/README.md#构建)
 - macOS 客户端：[macos-client/README.md](macos-client/README.md#从源码构建)
 - iPadOS 控制端：[ipados-client/README.md](ipados-client/README.md#从源码构建)
+- KaihongOS 客户端 / 被控端：[kaihong-client/README.md](kaihong-client/README.md#安装)
 
 ## 致谢
 
 本项目的鸿蒙版客户端主要以「芝麻远控」（[oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发，在此感谢「芝麻远控」作者 **oliverhy** 的大力支持与协助。
 
 The HarmonyOS client is mainly a recompilation and secondary development based on “芝麻远控” (StarRustDesk by oliverhy) and the original RustDesk. Special thanks to oliverhy for the great support and assistance.
+
+本项目的 KaihongOS 客户端 / 被控端沿用鸿蒙版客户端的界面风格与工程结构，被控端屏幕采集、键鼠注入与远程协议基于原版 RustDesk 核心二次开发。
 
 本项目的 Windows 被控端主要以 **Foundation Sunshine**（[AlkaidLab/foundation-sunshine](https://github.com/AlkaidLab/foundation-sunshine)）及原版 [RustDesk](https://github.com/rustdesk/rustdesk) 进行重新编译与二次开发，其编解码链路、低延迟编码参数与虚拟显示器方案（ZakoVDD，[qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)）为本次改动提供了主要参考。
 

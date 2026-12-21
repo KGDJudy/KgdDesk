@@ -2,7 +2,7 @@
 
 English | [简体中文](README.md)
 
-KgdDesk is a self-hosted remote desktop suite covering a HarmonyOS phone/tablet client, a Windows client/host, a macOS client/host, and an iPadOS viewer client. It is built for game streaming, everyday remote control, and on-site troubleshooting.
+KgdDesk is a self-hosted remote desktop suite covering a HarmonyOS phone/tablet client, a Windows client/host, a macOS client/host, an iPadOS viewer client, and a KaihongOS client/host for HarmonyOS PC. It is built for game streaming, everyday remote control, and on-site troubleshooting.
 
 ## Screenshots
 
@@ -54,6 +54,26 @@ Display: default codec (auto / VP8 / VP9 / AV1 / H264 / H265) and other default 
 
 ![macOS codec settings](docs/screenshots/macos-settings-codec.png)
 
+### KaihongOS client / host (v1.0)
+
+All-in-one client and host for KaihongOS 6.0+ (x86_64 desktop):
+
+A live remote session into a KaihongOS host, with the status overlay showing speed, fps, latency, target bitrate and codec:
+
+<img src="docs/screenshots/kaihong-remote-control.jpg" width="880" alt="KaihongOS client / host · live remote session">
+
+Settings → Remote experience — resolution, frame rate, decoding mode, super resolution, motion assistant, A/B and X/Y swap, local cursor display, remote audio playback and audio sample rate:
+
+<img src="docs/screenshots/kaihong-settings-remote.png" width="700" alt="KaihongOS client · settings and remote experience">
+
+Host mode — host service status, local ID, temporary and fixed passwords, set fixed password / refresh temporary password / restart host service (ID and passwords masked):
+
+<img src="docs/screenshots/kaihong-host.png" width="700" alt="KaihongOS host · host mode">
+
+Connect page — remote ID input and connection options, saved connections (groups / sorting / search / backup) and LAN devices:
+
+<img src="docs/screenshots/kaihong-connect.png" width="700" alt="KaihongOS client · connect page">
+
 ## Sub-projects
 
 | Directory | Description | Platform | Status |
@@ -62,9 +82,9 @@ Display: default codec (auto / VP8 / VP9 / AV1 / H264 / H265) and other default 
 | [`windows-client/`](windows-client/README.md) | Windows client / host (includes virtual display, VDD) | Windows | Released |
 | [`macos-client/`](macos-client/README.md) | macOS client / host | macOS | Released |
 | [`ipados-client/`](ipados-client/README.md) | iPadOS viewer client (TrollStore install, iPadOS 16+) | iPadOS | Released |
-| `kaihong-client/` | HarmonyOS PC client / host | KaihongOS / HarmonyOS PC | Planned |
+| [`kaihong-client/`](kaihong-client/README.md) | KaihongOS client / host (ArkTS/ArkUI + C++ NAPI + Rust core) | KaihongOS / HarmonyOS PC (x86_64) | Released |
 
-The **HarmonyOS client**, the **Windows host**, the **macOS client** and the **iPadOS viewer client** are published here. Both the macOS and iPadOS builds are available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS one ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only). See [macos-client/README.md](macos-client/README.md) and [ipados-client/README.md](ipados-client/README.md) for capabilities and build steps.
+The **HarmonyOS client**, the **Windows host**, the **macOS client**, the **iPadOS viewer client** and the **KaihongOS client / host** are published here. All packages are available in [Releases](https://github.com/KGDJudy/KgdDesk/releases); the iPadOS one ships as an unsigned IPA for TrollStore sideloading (iPadOS 16+, viewer only), and the KaihongOS one is an x86_64 HAP requiring KaihongOS 6.0+. See [macos-client/README.md](macos-client/README.md), [ipados-client/README.md](ipados-client/README.md) and [kaihong-client/README.md](kaihong-client/README.md) for capabilities and build steps.
 
 ## HarmonyOS client highlights
 
@@ -141,16 +161,31 @@ Session menu — game mode, frame rate, bitrate, virtual display, OS password, c
 
 <img src="docs/screenshots/ipados-session-menu.jpg" width="760" alt="iPadOS client · session menu">
 
+## KaihongOS client / host highlights
+
+The KaihongOS end (KaihongOS 6.0+, x86_64 desktop) is client and host in one: it can connect to other RustDesk-compatible IDs, and let this machine be controlled from Windows / macOS / HarmonyOS clients. UI in ArkTS/ArkUI, with capture, codecs, protocol and input injection in Rust. **Current version 1.0** (versionCode `10000000`).
+
+- Connects to RustDesk-compatible remote IDs; supports custom ID / relay / API servers and a server key, direct-first with automatic relay fallback
+- Saved connections with grouping, sorting, search and backup, plus LAN device discovery
+- Adjustable remote experience: resolution, frame-rate ceiling, decoding mode, super resolution, motion assistant, A/B and X/Y swap, local pointer display, remote audio playback and audio sample rate
+- Host service starts automatically with the app, showing the local ID, temporary password and fixed password; supports setting a fixed password, refreshing the temporary password and restarting the host service
+- Screen capture over AVScreenCapture raw RGBA with the system content picker disabled and a privacy-authorization exemption granted via system signing and ACL, so frames flow as soon as a session connects
+- Keyboard and mouse events injected locally; controller and host share the same input mapping
+- Diagnostics: one-tap export of `KgdDesk-diagnostic-Kaihong-<timestamp>.txt` covering permissions, capture, connection lifecycle and the redacted engine log tail
+
 ## Build
 
 - HarmonyOS client: [harmony-client/README.md](harmony-client/README.md#构建)
 - Windows host: [windows-client/README.md](windows-client/README.md#构建)
 - macOS client: [macos-client/README.md](macos-client/README.md#从源码构建)
 - iPadOS viewer client: [ipados-client/README.md](ipados-client/README.md#build-from-source)
+- KaihongOS client / host: [kaihong-client/README.md](kaihong-client/README.md#安装)
 
 ## Acknowledgements
 
 The HarmonyOS client is mainly a recompilation and secondary development based on "芝麻远控" ([oliverhy/StarRustDesk](https://github.com/oliverhy/StarRustDesk)) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Special thanks to **oliverhy**, the author of 芝麻远控, for the great support and assistance.
+
+The KaihongOS client / host follows the UI style and project structure of the HarmonyOS client, with host-side screen capture, input injection and remote protocol built on the original RustDesk core.
 
 The Windows host is mainly a recompilation and secondary development based on [Foundation Sunshine](https://github.com/AlkaidLab/foundation-sunshine) and the original [RustDesk](https://github.com/rustdesk/rustdesk). Its codec pipeline, low-latency encoding parameters and virtual display approach (ZakoVDD, [qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)) served as the main reference for this work.
 
