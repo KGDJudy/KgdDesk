@@ -58,6 +58,24 @@ hdc shell aa start -b com.kgd.kgddesk -a EntryAbility
 - 控制端在「连接」页输入对方 ID 与密码即可发起远控
 - 若设备上装过 2.0.x 预览包，本版 versionCode 更高，可直接 `hdc install -r` 覆盖安装，保留已保存连接与设置
 
+## 源码与构建
+
+本目录即 KaihongOS 客户端 / 被控端的完整原生工程源码（ArkTS/ArkUI + C++ NAPI + Rust 桥接，DevEco Studio / hvigor 工程）：
+
+```
+AppScope/                 应用级配置与资源（包名、版本号、图标）
+entry/src/main/ets/       ArkTS 界面与业务（连接页、本机被控 HostPage、设置页、远控页等）
+entry/src/main/cpp/       C++ NAPI 桥接、AVScreenCapture 屏幕采集、输入注入与第三方编解码库
+entry/src/main/rust/      Rust 侧桥接与 vendor 依赖
+entry/libs/x86_64/        预编译 Rust 核心 librustdesk.so、libc++_shared.so 与 librustdesk_core.a
+entry/libs/arm64-v8a/     预编译 librustdesk_core.a
+docs/ tools/ design/      构建与发布说明、打包/校验脚本、界面设计稿
+```
+
+- `build-profile.json5` 不入库（含本机签名配置）；首次构建时把 `build-profile.json5.kaihong` 复制为 `build-profile.json5`，在 DevEco Studio 中配置本机签名即可。
+- 仅修改 `.ets` / C++ 时无需重编 Rust 核心；如修改了仓库根目录的 RustDesk 核心（`src/`、`libs/`、`libs/scrap`、`libs/hwcodec`），需重新交叉编译 KaihongOS x86_64 目标并替换 `entry/libs/x86_64/librustdesk.so`。
+- 构建产物 HAP 不入库，见 [Releases](https://github.com/KGDJudy/KgdDesk/releases)。
+
 ## 诊断日志
 
 设置与反馈 → 导出日志，生成 `KgdDesk-diagnostic-Kaihong-<时间戳>.txt`；被控端为其他平台时附加 `-WIN` / `-MAC` 等标识，本机导出不再重复 `Kaihong`。日志包含权限状态、采集状态（`[host-screen] av ...`）、键鼠注入状态、连接生命周期（`server_conn_new` / `server_authed` / `login_error` / `server_session_close`）以及脱敏后的引擎日志尾部。

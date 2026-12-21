@@ -1,0 +1,17 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "kgddesk_main",
+      "label": "$string:EntryAbility_label",
+      "icon": "$media:kgddesk_app_icon_1024",
+      "visible": true,
+      "wants": [
+        {
+          "bundleName": "com.kgd.kgddesk",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility"
+        }
+      ]
+    }
+  ]
+}
