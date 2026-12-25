@@ -4,7 +4,7 @@
 
 **KgdDesk macOS 客户端 / 被控端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-![Version](https://img.shields.io/badge/version-2.0.9-blue)
+![Version](https://img.shields.io/badge/version-2.0.10-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,17 +38,10 @@
 
 ## 当前版本
 
-**2.0.9**（构建号 24）
+**2.0.10**（构建号 25）
 
-- **自动码率修复**：修复点击「自动码率」被设置成固定 5 Mbps 的问题——前端 `_apply` 对所有值都做 `clamp(5000, 500000)`，把表示自动的 0 抬成了 5000；Rust 端 `custom_bitrate_kbps()` 读取配置时也做了同样的 clamp。现在 0 原样下发并正确识别为自动码率，恢复按画质档位与网络自适应。
-- **帧率上不去修复**：自动模式不再被 30fps 封顶：自动模式不再被 30fps 封顶——客户端在连接/切画质时把自动上限（60fps，且不超过主屏刷新率）显式发给被控端（被控端缺省按 30 封顶），初始帧率直接取「解码能力 5/6 余量」与上限的较小值，负载低时每次 +25% 回升；解码能力不足或队列积压 >1/5 秒才降档。60Hz 屏自动跑到 60fps，日志 `Set fps to ... (cap c, decode_cap d, queue q)` 可直接核对。
-- **延迟与操作卡顿修复**：`save_image_quality` 不再把帧率打回 30；队列深度触发降档阈值从 `decode_fps/2`（80fps 时等于 40 帧，几乎不生效）改为约 1/5 秒（至少 6 帧），避免积压拖高延迟。
-- **自定义码率保护**：默认档改为 10 Mbps，快捷档 8/10/15/20/30 Mbps，弹窗提示 1440p 建议 8–30 Mbps（50–500 Mbps 实测解码单帧 20–45 ms，只剩 7–8fps）；旧版被控端不支持 `custom_bitrate` 时，等效画质比例上限压到 2.5×（1440p H.265 约 8–9 Mbps），避免 50–500 Mbps 档把旧端编码/传输拖垮。
-- **码率自愈防误报**：仅在本机有实际帧率（≥5fps）且速率 ≥80 kB/s 时检查；静止画面不再每 8 秒刷 `image quality re-asserted: speed 0 kB/s`。
-- **解码**：VideoToolbox 硬解出的 `CVPixelBuffer` 零拷贝直接交给 Flutter 纹理；1440p 单帧拷贝约 0.5 ms。
-- **声音**：被控端用 ScreenCaptureKit 抓系统声音回环，48 kHz 立体声直通；拿不到回环时退回麦克风并记录日志。
-- **采集**：Intel Mac 的 VideoToolbox 硬编有分辨率上限，超出时自动退回逻辑分辨率采集（6K 屏 6016×3384 → 3008×1692）。
-- **日志**：关于页支持日志开关与清除历史日志；`video perf` 行包含 `net=` 实时接收速率。
+- **复制粘贴修复**：修复 2.0.9 在 Mac 上复制的内容无法粘贴到被控端、被控端复制的内容也无法同步回 Mac 的问题。根因是给 OHOS 准备的 `arboard` 空剪贴板桩以全局 `[patch]` 的形式写在了 `Cargo.toml` 里，cargo 的 `[patch]` 对所有平台生效，导致 macOS 构建也链接到了空实现（读写都返回成功但实际不读也不写，`NSPasteboard` 从未被调用）。现已移除该全局 patch，macOS 恢复真实系统剪贴板读写；OHOS 空桩改为只在 `build_kgddesk_ohos.sh` 构建 HAP 期间临时注入、结束后自动还原。
+- **沿用 2.0.9 能力**：自动码率、自动帧率（不低于 60fps 上限自适应）、延迟与队列优化、自定义码率保护、VideoToolbox 零拷贝硬解、ScreenCaptureKit 系统声音回环等。
 
 ## 功能
 

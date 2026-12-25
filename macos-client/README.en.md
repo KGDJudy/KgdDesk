@@ -4,7 +4,7 @@
 
 **KgdDesk macOS client / host** · Flutter UI + Rust core · RustDesk-compatible protocol
 
-![Version](https://img.shields.io/badge/version-2.0.9-blue)
+![Version](https://img.shields.io/badge/version-2.0.10-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,17 +38,10 @@ Settings → Display: H.265 preferred, falling back to H.264 / VP9 when the peer
 
 ## Latest version
 
-**2.0.9** (build 24)
+**2.0.10** (build 25)
 
-- **Auto bitrate fix**: selecting "Auto bitrate" no longer turns into a fixed 5 Mbps. The Flutter `_apply` path clamped every value to `[5000, 500000]`, turning the auto sentinel `0` into `5000`, and Rust's `custom_bitrate_kbps()` applied the same clamp when reading the config. Zero is now passed through and treated as auto, restoring adaptive bitrate based on quality preset and network.
-- **Frame rate no longer stuck at 30**: auto mode now sends its cap (60 fps, never above the main display refresh rate) to the host, which defaults to 30 fps when `custom_fps` is absent; the initial rate starts at min(decode capacity × 5/6, cap) and climbs in +25% steps when the queue is shallow, stepping down only when decode capacity is insufficient or the queue exceeds ~1/5 s. The log line `Set fps to ... (cap, decode_cap, queue)` shows the decision.
-- **Latency / responsiveness**: switching quality presets no longer resets fps to 30; the queue-based down-step threshold moved from `decode_fps/2` (40 frames at 80 fps, effectively never) to about 1/5 s (at least 6 frames).
-- **Custom bitrate guardrails**: the default value is now 10 Mbps with 8/10/15/20/30 Mbps presets and a hint that 8–30 Mbps suits 1440p (50–500 Mbps measured 20–45 ms/frame decode, only 7–8 fps). For older hosts without `custom_bitrate`, the equivalent quality ratio is capped at 2.5× (about 8–9 Mbps at 1440p H.265) so large values no longer crush the host encoder.
-- **Bitrate recovery accuracy**: only runs when frames are actually flowing (≥5 fps and ≥80 kB/s), so static screens no longer log `image quality re-asserted: speed 0 kB/s` every 8 s.
-- **Decoding**: VideoToolbox frames stay as `CVPixelBuffer` all the way into the Flutter texture (zero copy); 1440p copy time is about 0.5 ms per frame.
-- **Audio**: the host captures system audio through ScreenCaptureKit loopback at 48 kHz stereo, falling back to the microphone (with a log line) when loopback is unavailable.
-- **Capture**: when a Retina resolution exceeds the Intel VideoToolbox encoder limit, capture drops to the logical resolution (6K 6016×3384 → 3008×1692).
-- **Logging**: logging switch and history cleanup in About; the `video perf:` line reports `net=` (measured receive rate).
+- **Copy & paste fixed**: fixes 2.0.9 where text copied on the Mac could not be pasted on the remote host and content copied on the host did not reach the Mac clipboard. The OHOS `arboard` no-op stub was wired in through a global `[patch]` in `Cargo.toml`; cargo `[patch]` applies to every platform, so the macOS build also linked the stub, whose clipboard reads and writes succeed without touching the real clipboard (`NSPasteboard` was never called). The global patch is removed so macOS uses the real system clipboard again; the OHOS stub is now injected only while `build_kgddesk_ohos.sh` builds the HAP and reverted automatically afterwards.
+- **Carried over from 2.0.9**: auto bitrate, adaptive auto frame rate (up to the 60 fps cap), latency/queue tuning, custom bitrate guardrails, zero-copy VideoToolbox decoding, ScreenCaptureKit system audio loopback, and more.
 
 ## Features
 

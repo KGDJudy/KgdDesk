@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk"
-version = "2.0.9"
+version = "2.0.10"
 authors = ["rustdesk <info@rustdesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -334,9 +334,9 @@ debug = 1
 [profile.dev.package.sciter-rs]
 debug-assertions = false
 
-# OHOS 上没有 X11/Wayland selection，arboard 换成空实现（接口不变）
-[patch."https://github.com/rustdesk-org/arboard"]
-arboard = { path = "libs/arboard-stub" }
+# 注意：arboard 的 OHOS 空桩 patch 不要写在这里。cargo 的 [patch] 对所有平台全局生效，
+# 放进来会让 macOS/Windows 也链接到 libs/arboard-stub，剪贴板读写全部变成空操作
+# （KgdDesk 2.0.9 复制粘贴失效的根因）。只在 build_kgddesk_ohos.sh 构建 HAP 期间临时注入。
 
 # rdev 上游在 linux 上强依赖 x11（build.rs 需要 X11 头/库），OHOS 一个都没有。
 # 本地 vendor 一份并加了 `target_env = "ohos"` 后端（注入走 multimodalinput NDK，
