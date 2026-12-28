@@ -133,6 +133,12 @@ class FfiModel with ChangeNotifier {
   Timer? waitForImageTimer;
   RxBool waitForFirstImage = true.obs;
   bool isRefreshing = false;
+  // Watchdog for a session that connected but never rendered its first frame.
+  // Without it `waitForFirstImage` stays true forever and the user only sees a
+  // black canvas ("一直黑屏") until they cancel and retry by hand.
+  Timer? _firstImageWatchdogTimer;
+  int _firstImageRefreshAttempts = 0;
+  int _firstImageAutoReconnects = 0;
 
   Timer? timerScreenshot;
 
@@ -256,12 +262,17 @@ class FfiModel with ChangeNotifier {
     _inputBlocked = false;
     _timer?.cancel();
     _timer = null;
+    // A closed session must not carry its retry budget into the next connect.
+    _reconnects = 1;
+    _offlineReconnectStartTime = null;
     _androidDocumentPickerActive = false;
     _androidDocumentPickerInterruptedConnection = false;
     resetRestartReconnectState();
     clearPermissions();
     waitForImageTimer?.cancel();
     timerScreenshot?.cancel();
+    cancelFirstImageWatchdog();
+    _resetFirstImageWatchdogState();
   }
 
   setConnectionType(
@@ -998,36 +1009,33 @@ class FfiModel with ChangeNotifier {
     reconnect(parent.target!.dialogManager, sessionId, false);
   }
 
-  /// Auto-retry check for "Remote desktop is offline" error.
+  /// Auto-retry check for transient connection failures.
   /// returns true to auto-retry, false otherwise.
   bool shouldAutoRetryOnOffline(
     String type,
     String title,
     String text,
   ) {
-    if (type == 'error' &&
-        title == 'Connection Error' &&
-        text == 'Remote desktop is offline' &&
-        _pi.isSet.isTrue) {
-      // Auto retry for ~30s (server's peer offline threshold) when controlled peer's account changes
-      // (e.g., signout, switch user, login into OS) causes temporary offline via websocket/tcp connection.
-      // The actual wait may exceed 30s (e.g., 20s elapsed + 16s next retry = 36s), which is acceptable
-      // since the controlled side reconnects quickly after account changes.
-      // Uses time-based check instead of _reconnects count because user can manually retry.
-      // https://github.com/rustdesk/rustdesk/discussions/14048
-      if (_offlineReconnectStartTime == null) {
-        // First offline, record time and start retry
-        _offlineReconnectStartTime = DateTime.now();
-        return true;
-      } else {
-        final elapsed =
-            DateTime.now().difference(_offlineReconnectStartTime!).inSeconds;
-        if (elapsed < 30) {
-          return true;
-        }
-      }
+    if (type != 'error' || title != 'Connection Error') return false;
+    // "Remote desktop is offline" is hbbs saying the controlled side has no
+    // live rendezvous registration right now; the peer usually re-registers
+    // within a few seconds, so keep retrying for a while. This used to require
+    // `_pi.isSet` (i.e. a previous session) so the very first connection just
+    // popped a dialog and made the user click Retry several times.
+    final isOffline = text == 'Remote desktop is offline';
+    // Relay requests can time out when the rendezvous server could not reach
+    // the peer in time; a fresh attempt usually goes through.
+    final isRelayTimeout = text.startsWith('Failed to connect via relay server');
+    if (!isOffline && !isRelayTimeout) return false;
+    final windowSeconds = isOffline ? 45 : 30;
+    if (_offlineReconnectStartTime == null) {
+      // First transient failure, record time and start retry
+      _offlineReconnectStartTime = DateTime.now();
+      return true;
     }
-    return false;
+    final elapsed =
+        DateTime.now().difference(_offlineReconnectStartTime!).inSeconds;
+    return elapsed < windowSeconds;
   }
 
   handleToast(Map<String, dynamic> evt, SessionID sessionId, String peerId) {
@@ -1096,7 +1104,10 @@ class FfiModel with ChangeNotifier {
       _timer = Timer(Duration(seconds: _reconnects), () {
         reconnect(dialogManager, sessionId, false);
       });
-      _reconnects *= 2;
+      // Cap the backoff at 8s so a transient offline/relay failure can be
+      // retried several times inside the auto-retry window instead of
+      // sleeping 16s / 32s between attempts.
+      _reconnects = _reconnects >= 8 ? 8 : _reconnects * 2;
     } else {
       _reconnects = 1;
       _offlineReconnectStartTime = null;
@@ -1181,6 +1192,60 @@ class FfiModel with ChangeNotifier {
     });
   }
 
+  void _resetFirstImageWatchdogState() {
+    _firstImageRefreshAttempts = 0;
+    _firstImageAutoReconnects = 0;
+  }
+
+  /// Cancel the first-frame watchdog (session closed, first frame arrived, ...).
+  void cancelFirstImageWatchdog() {
+    _firstImageWatchdogTimer?.cancel();
+    _firstImageWatchdogTimer = null;
+  }
+
+  /// Called when the first video frame has been rendered: the session is
+  /// healthy again, so stop the watchdog and clear its retry counters.
+  void onFirstImageShown() {
+    cancelFirstImageWatchdog();
+    _resetFirstImageWatchdogState();
+  }
+
+  /// Start (or restart) the first-frame watchdog. If the session is connected
+  /// but no frame shows up, ask the remote side for a fresh keyframe a couple
+  /// of times, then reconnect automatically instead of leaving a black screen.
+  void startFirstImageWatchdog(SessionID sessionId) {
+    cancelFirstImageWatchdog();
+    if (waitForFirstImage.isFalse) return;
+    _scheduleFirstImageWatchdog(sessionId);
+  }
+
+  void _scheduleFirstImageWatchdog(SessionID sessionId) {
+    _firstImageWatchdogTimer?.cancel();
+    _firstImageWatchdogTimer = Timer(const Duration(seconds: 4), () {
+      _firstImageWatchdogTimer = null;
+      if (parent.target?.closed == true) return;
+      if (waitForFirstImage.isFalse) return;
+      if (_firstImageRefreshAttempts < 2) {
+        _firstImageRefreshAttempts++;
+        debugPrint('first image watchdog: request refresh '
+            '($_firstImageRefreshAttempts/2), session $sessionId');
+        // Ask the remote video service to restart its encoder / emit a keyframe.
+        sessionRefreshVideo(sessionId, _pi);
+        _scheduleFirstImageWatchdog(sessionId);
+      } else if (_firstImageAutoReconnects < 2) {
+        _firstImageAutoReconnects++;
+        debugPrint('first image watchdog: reconnect '
+            '($_firstImageAutoReconnects/2), session $sessionId');
+        final target = parent.target;
+        if (target != null && target.closed != true) {
+          reconnect(target.dialogManager, sessionId, false);
+        }
+      } else {
+        debugPrint('first image watchdog: giving up, session $sessionId');
+      }
+    });
+  }
+
   void showConnectedWaitingForImage(OverlayDialogManager dialogManager,
       SessionID sessionId, String type, String title, String text) {
     onClose() {
@@ -1188,6 +1253,7 @@ class FfiModel with ChangeNotifier {
     }
 
     if (waitForFirstImage.isFalse) return;
+    startFirstImageWatchdog(sessionId);
     dialogManager.show(
       (setState, close, context) => CustomAlertDialog(
           title: null,
@@ -1457,6 +1523,9 @@ class FfiModel with ChangeNotifier {
         resetRestartReconnectState();
         waitForFirstImage.value = true;
         isRefreshing = false;
+        // A fresh handshake starts a new first-frame wait: give it its own
+        // refresh attempts before the watchdog escalates to a reconnect.
+        _firstImageRefreshAttempts = 0;
       }
       Map<String, dynamic> features = json.decode(evt['features']);
       _pi.features.privacyMode = features['privacy_mode'] == true;
@@ -4114,6 +4183,8 @@ class FFI {
     ffiModel.waitForImageDialogShow.value = true;
     ffiModel.waitForImageTimer?.cancel();
     ffiModel.waitForImageTimer = null;
+    ffiModel.cancelFirstImageWatchdog();
+    ffiModel._resetFirstImageWatchdogState();
   }
 
   /// Start with the given [id]. Only transfer file if [isFileTransfer], only view camera if [isViewCamera], only port forward if [isPortForward].
@@ -4337,6 +4408,7 @@ class FFI {
     }
     if (ffiModel.waitForFirstImage.value == true) {
       ffiModel.waitForFirstImage.value = false;
+      ffiModel.onFirstImageShown();
       ffiModel.cancelPendingRestoreTimer();
       ffiModel.resetRestartReconnectState();
       dialogManager.dismissAll();

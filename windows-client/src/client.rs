@@ -1801,7 +1801,16 @@ impl Client {
         let mut uuid = "".to_owned();
         let mut ipv4 = true;
 
-        for i in 1..=3 {
+        // A healthy rendezvous server answers a relay request in well under a
+        // second. Waiting the full CONNECT_TIMEOUT (18s) for each of only three
+        // attempts meant a single lost reply cost 18s before the next try and up
+        // to ~54s before the user saw an error ("Failed to connect via relay
+        // server: Timeout"). Use a shorter per-attempt wait and more attempts:
+        // every attempt pushes a fresh RequestRelay to the peer, so the session
+        // is picked up as soon as the peer is reachable again.
+        const RELAY_REPLY_TIMEOUT: u64 = 6_000;
+        const RELAY_ATTEMPTS: i32 = 5;
+        for i in 1..=RELAY_ATTEMPTS {
             // use different socket due to current hbbs implementation requiring different nat address for each attempt
             let mut socket = connect_tcp(rendezvous_server, CONNECT_TIMEOUT)
                 .await
@@ -1834,7 +1843,7 @@ impl Client {
             socket.send(&msg_out).await?;
 
             if let Some(msg_in) =
-                crate::get_next_nonkeyexchange_msg(&mut socket, Some(CONNECT_TIMEOUT)).await
+                crate::get_next_nonkeyexchange_msg(&mut socket, Some(RELAY_REPLY_TIMEOUT)).await
             {
                 if let Some(rendezvous_message::Union::RelayResponse(rs)) = msg_in.union {
                     if !rs.refuse_reason.is_empty() {

@@ -32,18 +32,20 @@ KgdDesk for Windows is the host side of the suite — screen capture and hardwar
 - **硬件编解码：** 基于 NVENC / AMF / QSV 的 H.264 / H.265 编解码（`hwcodec` + `vram` 特性）：单遍编码、一帧 VBV 码控、关闭 lookahead 与 multipass，码率预算按实际帧率分配。
 - **采集鲁棒性：** DXGI 桌面复制为主，访问丢失时**原地重建采集器**（不重启视频服务、不断流），持续不可用时才退回 GDI。
 - **手柄直通：** 依赖开源虚拟手柄驱动 ViGEmBus，设置页可一键「重装最新版」（自动从 GitHub 下载官方版，先卸载再安装，强制覆盖本地同版本或更高版本）与「卸载驱动」。
-- **输入与基础能力：** 鼠标 / 键盘 / 文本注入、默认触控板速度可调、剪切板文本同步、文件传输，沿用 RustDesk 的协议与实现；可接自建 ID / 中继服务器。
+- **输入与基础能力：** 鼠标 / 键盘 / 文本注入、默认触控板速度可调、剪切板文本同步（1.7.7 起粘贴支持多行并保留空格与换行，`\r` / `\n` 会注入回车键，其余字符按 UTF-16 注入），文件传输，沿用 RustDesk 的协议与实现；可接自建 ID / 中继服务器。
+- **连接可靠性（→ 1.7.7）：** 首次连接遇到「被控端离线」或「中继超时」会自动重试（离线 45 秒窗口、中继超时 30 秒窗口，退避上限 8 秒）；连上后首帧迟迟不到时，先自动刷新关键帧（最多 2 次），再自动重连（最多 2 次），不再无限黑屏。
 - **日志工具：** 「允许导出日志」开关、一键导出、删除历史日志，并在设置页显示现有日志文件数与占用体积。
+- **图标：** 1.7.7 起桌面端 / 托盘 / 虚拟显示驱动安装器 / Flutter 资源（`icon.png` / `icon.ico` / `icon.svg`）以及 Android / iOS / macOS 的启动图标统一为 KgdDesk 图标，不再残留 RustDesk 蓝色图标。
 - **驱动自维护：** 基地虚拟显示驱动支持「检查更新」（只读取 GitHub 版本号，安装/修复/更新时才下载）、「安装 / 修复 / 更新」与「卸载驱动」（连驱动包一并清理），卸载后远控回到修改物理屏分辨率的方式。全新安装会先入驱动库再自动创建 Root 枚举适配器节点，并在失败时把真实原因（pnputil 返回码 / 创建设备错误）带在提示里。
 
 ## 下载
 
-从 [Releases](https://github.com/KGDJudy/KgdDesk/releases) 下载 `KgdDesk-1.7.6-Setup.exe`（当前 **1.7.6**）。
+从 [Releases](https://github.com/KGDJudy/KgdDesk/releases) 下载 `KgdDesk-1.7.7-Setup.exe`（当前 **1.7.7**）。
 
 | 方式 | 命令 / 说明 |
 | --- | --- |
 | 图形安装 | 双击安装包按向导完成，需要管理员权限（安装服务与虚拟显示驱动） |
-| 静默安装 | `KgdDesk-1.7.6-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` |
+| 静默安装 | `KgdDesk-1.7.7-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` |
 
 系统要求：
 
@@ -79,7 +81,7 @@ flutter build windows --release
 
 ### 打包
 
-Inno Setup 脚本 `installer/KgdDesk.iss`，配合 `installer/build_setup.ps1` 收集 payload 并替换版本号，产物为 `dist/KgdDesk-<version>-Setup.exe`。**本仓库当前安装包即 1.7.6。**
+Inno Setup 脚本 `installer/KgdDesk.iss`，配合 `installer/build_setup.ps1` 收集 payload 并替换版本号，产物为 `dist/KgdDesk-<version>-Setup.exe`。**本仓库当前安装包即 1.7.7。**
 
 脚本里的工具链路径按开发机约定（`D:\kgd_ws\tools\...`），换机器构建时改 `build_setup.ps1` 顶部两行（`$Root`、`ISCC.exe` 路径）即可。
 
@@ -123,11 +125,12 @@ KgdDesk.exe --log-tools=clear   # 删除历史日志
 - **无头机器（无物理显示器）连上后没有画面。** 把「显示器配置」设为「仅使用此显示器」或「设为主显示器」，用虚拟屏当主屏。
 - **手柄不识别。** 打开「输入与外设 → 手柄」，确认 ViGEmBus 驱动状态正常；异常时点「重装最新版」（需要管理员权限与联网）。
 - **基地虚拟显示驱动一直安装失败（→ 1.7.6）。** 1.7.5 及以前在全新机器上执行完 `pnputil` 后，把「创建虚拟显示适配器」这一步错挂在了“设备已存在”判断下，导致设备节点从未创建、校验必然报「驱动安装未完成，请重启系统后重试」。1.7.6 起改为按“是否已有可用设备节点”判断并自动创建，失败提示也会带上 pnputil / 创建设备的具体错误；升级安装包后重新点「安装驱动」即可。
+- **连多次才成功 / 提示被控端离线 / 一直黑屏（→ 1.7.7）。** 1.7.6 及以前首次连接不会自动重试，中继超时要等约 54 秒才报错，且首帧不到时没有任何超时处理，只能手动断开重连。1.7.7 起：首次连接也会自动重试；中继请求改为 5 次 × 6 秒；首帧看门狗每 4 秒检查一次，先刷新画面（最多 2 次）仍无画面就自动重连（最多 2 次）。
 - **安装后服务启动失败。** 多为安全软件拦截服务注册或驱动安装，添加信任后重装；也请确认安装包来自本仓库 Releases。
 
 ## 目录结构
 
-源码为本项目实际使用的 RustDesk 1.7.6 工作树快照（含全部本地改动），`libs/hbb_common` 已由子模块改为内置源码，克隆后可直接编译：
+源码为本项目实际使用的 RustDesk 1.7.7 工作树快照（含全部本地改动），`libs/hbb_common` 已由子模块改为内置源码，克隆后可直接编译：
 
 ```text
 windows-client/

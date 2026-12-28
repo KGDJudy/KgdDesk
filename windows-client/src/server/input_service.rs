@@ -1930,7 +1930,51 @@ fn process_seq(en: &mut Enigo, sequence: &str) {
         return;
     }
 
-    en.key_sequence(&sequence);
+    #[cfg(target_os = "windows")]
+    {
+        process_seq_windows(en, sequence);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        en.key_sequence(&sequence);
+    }
+}
+
+/// Type a text sequence (clipboard paste, IME composition) on Windows.
+///
+/// Sending the whole string through `Enigo::key_sequence` used `KEYEVENTF_UNICODE`
+/// for every character, which most Windows edit controls ignore for `\r` / `\n`
+/// (so pasted multi-line text collapsed into one line), and the legacy
+/// `translate_keyboard_mode` path truncated each `char` to `u16` (mangling
+/// non-BMP characters such as emoji). Here CR, LF and CRLF become real Enter key
+/// presses, Tab becomes the Tab key, and every other scalar is sent as its UTF-16
+/// code units (surrogate pairs included), so spaces, indentation and line breaks
+/// are preserved exactly as copied.
+#[cfg(target_os = "windows")]
+fn process_seq_windows(en: &mut Enigo, sequence: &str) {
+    let mut chars = sequence.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                en.key_click(Key::Return);
+            }
+            '\n' => {
+                en.key_click(Key::Return);
+            }
+            '\t' => {
+                en.key_click(Key::Tab);
+            }
+            _ => {
+                let mut buf = [0u16; 2];
+                for unit in c.encode_utf16(&mut buf) {
+                    let _ = rdev::simulate_unicode(*unit);
+                }
+            }
+        }
+    }
 }
 
 /// Delay in milliseconds to wait for clipboard to sync on Wayland.
@@ -2332,16 +2376,18 @@ fn translate_keyboard_mode(evt: &KeyEvent) {
                         }
                     }
                 }
-                for chr in seq.chars() {
-                    // char in rust is 4 bytes.
-                    // But for this case, char comes from keyboard. We only need 2 bytes.
-                    #[cfg(target_os = "windows")]
-                    if simulate_win_hot_key {
+                #[cfg(target_os = "windows")]
+                if simulate_win_hot_key {
+                    for chr in seq.chars() {
                         rdev::simulate_char(chr, true).ok();
-                    } else {
-                        rdev::simulate_unicode(chr as _).ok();
                     }
-                    #[cfg(target_os = "linux")]
+                } else {
+                    // Plain text input: same text-aware typing as the legacy path,
+                    // so multi-line text keeps its line breaks, spaces and non-BMP chars.
+                    process_seq_windows(&mut en, seq);
+                }
+                #[cfg(target_os = "linux")]
+                for chr in seq.chars() {
                     en.key_click(Key::Layout(chr));
                 }
             }
