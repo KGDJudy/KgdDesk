@@ -425,6 +425,51 @@ impl KeyboardControllable for Enigo {
         use unicode_segmentation::UnicodeSegmentation;
         let clusters = UnicodeSegmentation::graphemes(sequence, true).collect::<Vec<&str>>();
         for cluster in clusters {
+            // KgdDesk：换行 / 制表符 / 空格用真实键码投递。
+            // 之前所有字素都用 keycode 0 + Unicode 字符串，换行（\n）不会真的回车、
+            // 空格在不少应用里被吞或错位，导致「发送剪贴板按键」粘贴多行文本时丢行、
+            // 丢原有空格。这里给它们对应的 macOS 虚拟键码（Return/Tab/Space），
+            // 同时保留 Unicode 字符串，兼容只认 unicode 的应用。
+            let special = match cluster {
+                "\n" | "\r" | "\r\n" => Some((kVK_Return, "\r")),
+                "\t" => Some((kVK_Tab, "\t")),
+                " " => Some((kVK_Space, " ")),
+                _ => None,
+            };
+            if let Some((keycode, unicode)) = special {
+                for down in [true, false] {
+                    match CGEvent::new_keyboard_event(
+                        match self.event_source.as_ref() {
+                            Some(src) => src.clone(),
+                            None => {
+                                hbb_common::throttled_log!(
+                                    KEYBOARD_ERROR_LOG_INTERVAL,
+                                    error,
+                                    "Failed to inject macOS Enigo key-sequence: event source is not initialized"
+                                );
+                                break;
+                            }
+                        },
+                        keycode,
+                        down,
+                    ) {
+                        Ok(event) => {
+                            if down {
+                                event.set_string(unicode);
+                            }
+                            self.post(event, Some(keycode));
+                        }
+                        Err(_) => {
+                            hbb_common::throttled_log!(
+                                KEYBOARD_ERROR_LOG_INTERVAL,
+                                error,
+                                "Failed to inject macOS Enigo key-sequence: could not create keyboard event"
+                            );
+                        }
+                    }
+                }
+                continue;
+            }
             if let Some(src) = self.event_source.as_ref() {
                 if let Ok(event) = CGEvent::new_keyboard_event(src.clone(), 0, true) {
                     event.set_string(cluster);

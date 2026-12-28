@@ -486,20 +486,22 @@ impl VideoQoS {
 
     /// KgdDesk：自定义固定码率（kbps）。`bitrate > 0` 固定码率；`<= 0` 切回自动码率。
     pub fn user_custom_bitrate(&mut self, id: i32, bitrate: i32) {
-        let mut cleared = false;
+        let mut reset_ratio = false;
         if let Some(user) = self.users.get_mut(&id) {
             if bitrate > 0 {
                 let kbps = (bitrate as u32).clamp(100, 2_000_000);
                 user.custom_bitrate = Some(kbps);
+                reset_ratio = true;
                 log::info!("user {} custom bitrate -> {} kbps", id, kbps);
             } else {
                 user.custom_bitrate = None;
-                cleared = true;
+                reset_ratio = true;
                 log::info!("user {} custom bitrate -> auto", id);
             }
         }
-        if cleared {
-            // 回到当前画质档位对应的比例，下一帧立即按档位码率编码。
+        if reset_ratio {
+            // 固定码率从「用户设置值」起步，之后 ABR 只能往下压；切回自动时回到档位比例，
+            // 下一帧立即按档位码率编码。
             self.ratio = self.latest_quality().ratio();
         }
     }
@@ -507,6 +509,23 @@ impl VideoQoS {
     /// 当前生效的自定义码率（kbps）；有任一用户指定时取最大值，None 表示自动码率。
     pub fn custom_bitrate(&self) -> Option<u32> {
         self.users.values().filter_map(|u| u.custom_bitrate).max()
+    }
+
+    /// KgdDesk：固定码率模式下的「有效码率」。
+    ///
+    /// 固定码率是用户想要的上限，不是必须死守的值：弱网时 ABR 会把 `ratio` 往下压
+    /// （见 `adjust_ratio`），这里按 `ratio / 档位基准比例` 等比缩放用户的码率，
+    /// 网络恢复后 `ratio` 回到基准，码率也随之回到用户设定值。以前固定码率直接关掉
+    /// ABR，链路撑不住时帧越来越大、延迟越堆越高，最后只剩 1~3 fps。
+    pub fn effective_custom_bitrate(&self) -> Option<u32> {
+        let kbps = self.custom_bitrate()?;
+        let baseline = self.latest_quality().ratio();
+        let factor = if baseline > 0.0 {
+            (self.ratio / baseline).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Some(((kbps as f32) * factor).round().clamp(100.0, kbps as f32) as u32)
     }
 
     pub fn user_record(&mut self, id: i32, v: bool) {
@@ -784,10 +803,8 @@ impl VideoQoS {
 
     // Adjust quality ratio based on network delay and screen changes
     fn adjust_ratio(&mut self, dynamic_screen: bool) {
-        if self.custom_bitrate().is_some() {
-            // 用户指定固定码率时不做自适应码率调整。
-            return;
-        }
+        // KgdDesk：固定码率模式同样允许 ABR 下调、恢复（见 `effective_custom_bitrate`）。
+        // 固定码率只是上限，弱网时如果完全不降码率，帧会越堆越大，最后卡成几帧。
         if !self.in_vbr_state() {
             return;
         }

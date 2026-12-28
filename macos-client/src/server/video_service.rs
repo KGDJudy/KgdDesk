@@ -1125,13 +1125,20 @@ fn get_encoder_config(
     // https://www.wowza.com/community/t/the-correct-keyframe-interval-in-obs-studio/95162
     let keyframe_interval = if record { Some(240) } else { None };
     let negotiated_codec = Encoder::negotiated_codec();
+    #[cfg(feature = "hwcodec")]
+    let (hw_max_w, hw_max_h) = (
+        scrap::hwcodec::HW_ENCODE_MAX_WIDTH,
+        scrap::hwcodec::HW_ENCODE_MAX_HEIGHT,
+    );
+    #[cfg(not(feature = "hwcodec"))]
+    let (hw_max_w, hw_max_h) = (4096usize, 2304usize);
     log::info!(
         "KgdDesk: encode plan {}x{} codec {:?} ({}x{} max for hardware encode)",
         c.width,
         c.height,
         negotiated_codec,
-        scrap::hwcodec::HW_ENCODE_MAX_WIDTH,
-        scrap::hwcodec::HW_ENCODE_MAX_HEIGHT,
+        hw_max_w,
+        hw_max_h,
     );
     match negotiated_codec {
         CodecFormat::H264 | CodecFormat::H265 => {
@@ -1513,9 +1520,9 @@ fn check_qos(
 ) -> ResultType<()> {
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     *spf = video_qos.spf();
-    let custom_bitrate = video_qos.custom_bitrate();
+    let custom_bitrate = video_qos.effective_custom_bitrate();
     if custom_bitrate.is_some() {
-        // 固定码率模式：只按用户的码率设置，比例变化先记下来，切回自动时再生效。
+        // 固定码率模式：码率是用户设的上限，ABR 拥塞时可以把 effective 往下压，恢复后回到上限。
         *ratio = video_qos.ratio();
         if custom_bitrate != *applied_custom_bitrate {
             *applied_custom_bitrate = custom_bitrate;
@@ -1523,6 +1530,13 @@ fn check_qos(
                 if encoder.support_changing_quality() {
                     if let Err(err) = encoder.set_bitrate_kbps(kbps) {
                         log::warn!("set custom bitrate {} kbps failed: {err:?}", kbps);
+                    } else {
+                        hbb_common::throttled_log!(
+                            Duration::from_secs(10),
+                            info,
+                            "custom bitrate applied: {} kbps",
+                            kbps
+                        );
                     }
                     video_qos.store_bitrate(encoder.bitrate());
                 } else {

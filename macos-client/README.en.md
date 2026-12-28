@@ -4,7 +4,7 @@
 
 **KgdDesk macOS client / host** · Flutter UI + Rust core · RustDesk-compatible protocol
 
-![Version](https://img.shields.io/badge/version-2.0.10-blue)
+![Version](https://img.shields.io/badge/version-2.0.11-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,10 +38,11 @@ Settings → Display: H.265 preferred, falling back to H.264 / VP9 when the peer
 
 ## Latest version
 
-**2.0.10** (build 25)
+**2.0.11** (build 26)
 
-- **Copy & paste fixed**: fixes 2.0.9 where text copied on the Mac could not be pasted on the remote host and content copied on the host did not reach the Mac clipboard. The OHOS `arboard` no-op stub was wired in through a global `[patch]` in `Cargo.toml`; cargo `[patch]` applies to every platform, so the macOS build also linked the stub, whose clipboard reads and writes succeed without touching the real clipboard (`NSPasteboard` was never called). The global patch is removed so macOS uses the real system clipboard again; the OHOS stub is now injected only while `build_kgddesk_ohos.sh` builds the HAP and reverted automatically afterwards.
-- **Carried over from 2.0.9**: auto bitrate, adaptive auto frame rate (up to the 60 fps cap), latency/queue tuning, custom bitrate guardrails, zero-copy VideoToolbox decoding, ScreenCaptureKit system audio loopback, and more.
+- **Multi-line paste with spaces and line breaks preserved**: text injection on the host ("Send clipboard keystrokes" and Unicode text input) now posts line feed / carriage return, tab and space with their real macOS virtual key codes (Return / Tab / Space) and still carries the Unicode string. Previously every grapheme was posted as a keycode-0 Unicode event, so multi-line text lost its line breaks and runs of spaces were swallowed by some apps.
+- **Fixed bitrate now falls back on poor links**: a custom bitrate is treated as a ceiling rather than a hard value. When the link congests, ABR scales the effective bitrate down in proportion to delay (down to about 1 Mbps) and returns to the user's value once the network recovers. This fixes fixed-bitrate sessions (e.g. 30 Mbps / 500 Mbps) collapsing to 1–3 fps on weak links.
+- **Carried over from 2.0.10**: real system clipboard sync, auto bitrate, adaptive frame rate (up to the 60 fps cap), latency/queue tuning, zero-copy VideoToolbox decoding, ScreenCaptureKit system audio loopback, and more.
 
 ## Features
 

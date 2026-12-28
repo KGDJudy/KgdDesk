@@ -4,7 +4,7 @@
 
 **KgdDesk macOS 客户端 / 被控端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-![Version](https://img.shields.io/badge/version-2.0.10-blue)
+![Version](https://img.shields.io/badge/version-2.0.11-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,10 +38,11 @@
 
 ## 当前版本
 
-**2.0.10**（构建号 25）
+**2.0.11**（构建号 26）
 
-- **复制粘贴修复**：修复 2.0.9 在 Mac 上复制的内容无法粘贴到被控端、被控端复制的内容也无法同步回 Mac 的问题。根因是给 OHOS 准备的 `arboard` 空剪贴板桩以全局 `[patch]` 的形式写在了 `Cargo.toml` 里，cargo 的 `[patch]` 对所有平台生效，导致 macOS 构建也链接到了空实现（读写都返回成功但实际不读也不写，`NSPasteboard` 从未被调用）。现已移除该全局 patch，macOS 恢复真实系统剪贴板读写；OHOS 空桩改为只在 `build_kgddesk_ohos.sh` 构建 HAP 期间临时注入、结束后自动还原。
-- **沿用 2.0.9 能力**：自动码率、自动帧率（不低于 60fps 上限自适应）、延迟与队列优化、自定义码率保护、VideoToolbox 零拷贝硬解、ScreenCaptureKit 系统声音回环等。
+- **粘贴多行文本 / 保留空格与换行**：被控端做文本注入（「发送剪贴板按键」以及 Unicode 文本输入）时，换行、制表符、空格改为按 macOS 虚拟键码（Return / Tab / Space）投递，并保留 Unicode 字符串；以前所有字符都用 keycode 0 的 Unicode 事件，多行文本会丢换行、连续空格在部分应用里被吞掉。
+- **固定码率弱网兜底**：自定义码率改为「上限」而不是死守值。链路拥塞时 ABR 会按延迟把有效码率等比下调（最低约 1 Mbps），网络恢复后再回到用户设定的码率；修复固定码率（如 30 Mbps / 500 Mbps）下遇到弱网时帧越堆越大、卡到只剩 1~3 fps 的问题。
+- **沿用 2.0.10 能力**：真实系统剪贴板同步、自动码率、自动帧率（不低于 60fps 上限自适应）、延迟与队列优化、VideoToolbox 零拷贝硬解、ScreenCaptureKit 系统声音回环等。
 
 ## 功能
 
