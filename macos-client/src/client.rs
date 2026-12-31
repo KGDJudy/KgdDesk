@@ -769,10 +769,11 @@ impl Client {
         // The fallback request exists only to carry a TCP punch, so it is pointless once TCP
         // punch is off — it would reach `connect()` with nothing to try and just open a second
         // relay.
-        if interface.is_force_relay()
-            || (udp.0.is_none() && !has_webrtc_offerer)
-            || !tcp_punch_allowed()
-        {
+        // KgdDesk：没有 WebRTC offer 时 preferred 请求自身就带 TCP punch（UDP NAT 测试
+        // 失败时更是唯一手段），再并发一个纯 TCP punch 的 fallback 只是把同一次建链
+        // 请求重复发给 rendezvous：对端会被要求建两次 relay、hbbs 容易回 Please try
+        // later，还白白多占一个 relay uuid。只有带 offer 的 preferred 才需要这个兜底。
+        if interface.is_force_relay() || !has_webrtc_offerer || !tcp_punch_allowed() {
             return fut.await;
         }
         let preferred_fut = fut.boxed();
@@ -1198,7 +1199,16 @@ impl Client {
             );
             socket.send(&msg_out).await?;
             // below timeout should not bigger than hbbs's connection timeout.
-            let attempt_deadline = Instant::now() + Duration::from_millis((i * 3000) as u64);
+            // KgdDesk：原来 3/6/9 秒（累计 18 秒）等直连太久，NAT 对称或对端不响应时
+            // 每轮都白等到超时，表现为一直「正在连接…」，用户反复重试又把 hbbs 打满
+            // （Please try later / deadline has elapsed）。压缩到 1.5/2/2.5 秒（最多 6 秒）：
+            // 直连能成的第一轮就会成，不能成的尽快转 relay。
+            let attempt_ms = match i {
+                1 => 1500,
+                2 => 2000,
+                _ => 2500,
+            };
+            let attempt_deadline = Instant::now() + Duration::from_millis(attempt_ms);
             loop {
                 let remaining = attempt_deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
@@ -4608,6 +4618,12 @@ pub fn start_video_thread<F, T>(
                                     //
                                     // to-do: fix the error
                                     log::error!("handle video frame error, {}", e);
+                                    // KgdDesk：运行中解错（丢参考帧 / POC 错等）只是暂时失步，
+                                    // 不是「解码器不支持」。这里进入等关键帧状态，由下面
+                                    // 重建解码器 + 向被控端要关键帧来自愈；绝不能把 H265
+                                    // 拉黑成 unsupported（那样服务端会退化成 CPU 软编 AV1）。
+                                    *discard_queue.write().unwrap() = true;
+                                    discard_since = Some(std::time::Instant::now());
                                     session.refresh_video(display as _);
                                 }
                                 _ => {}
@@ -4617,9 +4633,8 @@ pub fn start_video_thread<F, T>(
                         // check invalid decoders
                         let mut should_update_supported = false;
                         if let Some(handler) = video_handler.as_mut() {
-                            if !handler.decoder.valid()
-                                || handler.fail_counter >= MAX_DECODE_FAIL_COUNTER
-                            {
+                            if !handler.decoder.valid() {
+                                // 只有解码器根本创建不出来（本机真的不支持这种格式）才上报不支持
                                 let mut lc = session.lc.write().unwrap();
                                 let format = handler.decoder.format();
                                 if !lc.mark_unsupported.contains(&format) {
@@ -4627,6 +4642,17 @@ pub fn start_video_thread<F, T>(
                                     should_update_supported = true;
                                     log::info!("mark {format:?} decoder as unsupported, valid:{}, fail_counter:{}, all unsupported:{:?}", handler.decoder.valid(), handler.fail_counter, lc.mark_unsupported);
                                 }
+                            } else if handler.fail_counter >= MAX_DECODE_FAIL_COUNTER {
+                                // 连续解错：重建解码器并等下一个关键帧重试，保持当前码流格式不变
+                                log::warn!(
+                                    "decoder failed {} times, recreate decoder and wait for key frame (format {:?})",
+                                    handler.fail_counter,
+                                    handler.decoder.format()
+                                );
+                                handler.reset(None);
+                                *discard_queue.write().unwrap() = true;
+                                discard_since = Some(std::time::Instant::now());
+                                session.refresh_video(display as _);
                             }
                         }
                         if should_update_supported {

@@ -4,7 +4,7 @@
 
 **KgdDesk macOS 客户端 / 被控端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-![Version](https://img.shields.io/badge/version-2.0.12-blue)
+![Version](https://img.shields.io/badge/version-2.0.13-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,12 +38,12 @@
 
 ## 当前版本
 
-**2.0.12**（构建号 27）
+**2.0.13**（构建号 28）
 
-- **修复控制端画面冻结、断开重连仍显示旧画面**：客户端 GPU 纹理渲染的复用像素池以前按 4 块无条件轮换，Flutter 光栅线程 / WindowServer 还在合成的 IOSurface 可能被解码线程同时写入，在 AMD 显卡的 Intel Mac 上会把 GPU 合成卡死，整个窗口不再重绘（后台数据其实仍在 30~49 fps 解码，重连也只是旧画面，只能重启应用）。现在解码线程会避开「当前已发布」和「最近一次交给 Flutter 合成」的两块缓冲，绝不覆盖正在显示的 IOSurface；GPU 转换与 `textureFrameAvailable` 通知也移出串行锁，`copyPixelBuffer` 不再等待解码线程。
-- **若仍遇到画面卡住**：到「设置 → 显示 → 渲染模式」切到「软件渲染（CPU）」后重新连接，可绕开 GPU 纹理路径。
-- **沿用 2.0.11 能力**：粘贴多行文本并保留空格与换行（换行/制表符/空格按 Return / Tab / Space 虚拟键码投递）；固定码率弱网兜底（自定义码率作为上限，拥塞时 ABR 自动下调，最低约 1 Mbps）。
-- **沿用 2.0.10 能力**：真实系统剪贴板同步、自动码率、自动帧率（不低于 60fps 上限自适应）、延迟与队列优化、VideoToolbox 零拷贝硬解、ScreenCaptureKit 系统声音回环等。
+- **修复码率怎么调都上不去（实测卡在约 8 Mbps）**：被控端的 VideoToolbox 编码器（`hevc_videotoolbox` / `h264_videotoolbox`）只在创建时读取一次码率，运行期改码率不会生效，所以无论选自动码率还是把自定义码率拉到 61 / 159 / 500 Mbps，实际编码始终停在启动时按分辨率与画质换算出的值（2560×1440 约 5 Mbps、3008×1692 约 8 Mbps），自动 ABR 的画质调整也同样是空转。现在码率变化时会按新码率重建 VideoToolbox 编码会话，自定义码率上限（最高 500 Mbps）与自动码率均真正生效。**需要被控端也升级到 2.0.13**（Windows 端待同步该修复）。
+- **修复控制 Mac 时 H.265 偶尔退化成 AV1**：某一帧丢参考帧（`Could not find ref with POC 0`）后 ffmpeg 解码器会停在待排空状态，随后两帧接连报 EAGAIN，3 次失败就把 H.265 标记为「不支持」并通知对端，对端随即改用 CPU 软编 AV1，帧率只有 20 多且画面发糊，直到重连才恢复。现在单帧解错会立刻重建解码上下文，丢弃旧帧等待下一个关键帧并请求刷新，连续失败只重建解码器，绝不把 H.265 拉黑；只有解码器真的创建失败才上报不支持。
+- **连接更稳更快**：没有 WebRTC offer 时不再同时发两路重复的 TCP punch 请求（此前每点一次连接，rendezvous 会被同一目标轮询两次，对端被要求建两次 relay，容易触发 `Please try later` / 中继配对超时）；直连 punch 每轮等待从 3 / 6 / 9 秒（最长 18 秒）缩短为 1.5 / 2 / 2.5 秒（最长 6 秒），直连不通时能更快落到中继，减少一直停在「正在连接…」。若仍多次超时，请检查自建 hbbs / hbbr 服务器。
+- **沿用 2.0.12 / 2.0.11 / 2.0.10 能力**：修复 GPU 纹理渲染画面冻结、多行粘贴保留空格换行、固定码率弱网兜底、真实剪贴板同步、VideoToolbox 零拷贝硬解、ScreenCaptureKit 系统声音回环等。
 
 ## 功能
 

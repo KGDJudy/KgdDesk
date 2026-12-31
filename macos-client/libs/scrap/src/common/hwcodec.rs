@@ -252,8 +252,7 @@ impl EncoderApi for HwRamEncoder {
         );
         if bitrate > 0 {
             bitrate = Self::check_bitrate_range(&self.config, bitrate);
-            self.encoder.set_bitrate(bitrate as _).ok();
-            self.bitrate = bitrate;
+            self.apply_bitrate(bitrate)?;
         }
         self.config.quality = ratio;
         Ok(())
@@ -261,8 +260,7 @@ impl EncoderApi for HwRamEncoder {
 
     fn set_bitrate_kbps(&mut self, kbps: u32) -> ResultType<()> {
         let bitrate = Self::check_bitrate_range(&self.config, kbps.max(1));
-        self.encoder.set_bitrate(bitrate as _).ok();
-        self.bitrate = bitrate;
+        self.apply_bitrate(bitrate)?;
         Ok(())
     }
 
@@ -290,6 +288,55 @@ impl EncoderApi for HwRamEncoder {
 }
 
 impl HwRamEncoder {
+    /// VideoToolbox（h264_videotoolbox / hevc_videotoolbox）的 ffmpeg 编码器只在打开时
+    /// 读取 avctx->bit_rate 配置 AverageBitRate，运行期改 c->bit_rate 不会生效，
+    /// 所以对 videotoolbox 只能按新码率重建编码会话，其它编码器仍走热更新。
+    fn needs_rebuild_on_bitrate_change(&self) -> bool {
+        self.config.name.contains("videotoolbox")
+    }
+
+    fn apply_bitrate(&mut self, bitrate: u32) -> ResultType<()> {
+        if self.needs_rebuild_on_bitrate_change() {
+            return self.rebuild_with_bitrate(bitrate);
+        }
+        self.encoder.set_bitrate(bitrate as _).ok();
+        self.bitrate = bitrate;
+        Ok(())
+    }
+
+    fn rebuild_with_bitrate(&mut self, bitrate: u32) -> ResultType<()> {
+        log::info!(
+            "rebuild encoder {} at {} kbps (old {} kbps) for dynamic bitrate",
+            self.config.name,
+            bitrate,
+            self.bitrate
+        );
+        let config = self.config.clone();
+        let rc = Self::rate_control(&config);
+        let gop = config.keyframe_interval.unwrap_or(DEFAULT_GOP as _) as i32;
+        let ctx = EncodeContext {
+            name: config.name.clone(),
+            mc_name: config.mc_name.clone(),
+            width: config.width as _,
+            height: config.height as _,
+            pixfmt: DEFAULT_PIXFMT,
+            align: HW_STRIDE_ALIGN as _,
+            kbs: bitrate as i32,
+            fps: DEFAULT_FPS,
+            gop,
+            quality: DEFAULT_HW_QUALITY,
+            rc,
+            q: -1,
+            thread_count: codec_thread_num(16) as _,
+        };
+        let encoder = Encoder::new(ctx.clone())
+            .map_err(|_| anyhow!(format!("Failed to create encoder at {} kbps", bitrate)))?;
+        self.encoder = encoder;
+        self.pixfmt = ctx.pixfmt;
+        self.bitrate = bitrate;
+        Ok(())
+    }
+
     pub fn try_get(format: CodecFormat) -> Option<CodecInfo> {
         let mut info = None;
         let best = CodecInfo::prioritized(HwCodecConfig::get().ram_encode);
@@ -517,6 +564,18 @@ impl HwRamDecoder {
                 HwCodecConfig::clear(false, false);
                 Err(e)
             }
+        }
+    }
+    /// KgdDesk：解码出错（丢参考帧 / POC 错 / 解码器停在待排空状态）后按原配置重建
+    /// ffmpeg 解码上下文，避免后续包连续报 EAGAIN 把整条解码链拖死。
+    pub fn reset_decoder(&mut self) -> ResultType<()> {
+        let ctx = self.decoder.ctx.clone();
+        match Decoder::new(ctx) {
+            Ok(decoder) => {
+                self.decoder = decoder;
+                Ok(())
+            }
+            Err(_) => Err(anyhow!("failed to reset hwram decoder")),
         }
     }
     pub fn decode<'a>(&'a mut self, data: &[u8]) -> ResultType<Vec<HwRamDecoderImage<'a>>> {

@@ -864,7 +864,18 @@ impl Decoder {
     ) -> ResultType<bool> {
         let mut ret = false;
         for h26x in frames.frames.iter() {
-            let images = decoder.decode(&h26x.data)?;
+            let images = match decoder.decode(&h26x.data) {
+                Ok(images) => images,
+                Err(e) => {
+                    // KgdDesk：单帧解错（丢参考帧 / POC 错）后 ffmpeg 解码器内部会停在
+                    // 待排空状态，后面的包会接着报 EAGAIN / No frame decoded。这里立刻
+                    // 按原配置重建解码上下文，让下一个关键帧到来时能干净地重新同步，
+                    // 不要把这个瞬态错误留给上层当成「解码器不支持」。
+                    log::warn!("hwram decode error: {e}, reset decoder to resync");
+                    let _ = decoder.reset_decoder();
+                    return Err(e);
+                }
+            };
             // 一包可能带多帧（被控端为了省包头会把几帧打在一起），但屏幕上只
             // 显示最后一帧：前面那些帧的 NV12→ARGB 转换纯属白烧 CPU。
             // 4K 下每帧转换 ~2ms，一包 5 帧就白烧 8ms，高帧率时这是致命开销。
