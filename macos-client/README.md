@@ -4,7 +4,7 @@
 
 **KgdDesk macOS 客户端 / 被控端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-![Version](https://img.shields.io/badge/version-2.0.11-blue)
+![Version](https://img.shields.io/badge/version-2.0.12-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,10 +38,11 @@
 
 ## 当前版本
 
-**2.0.11**（构建号 26）
+**2.0.12**（构建号 27）
 
-- **粘贴多行文本 / 保留空格与换行**：被控端做文本注入（「发送剪贴板按键」以及 Unicode 文本输入）时，换行、制表符、空格改为按 macOS 虚拟键码（Return / Tab / Space）投递，并保留 Unicode 字符串；以前所有字符都用 keycode 0 的 Unicode 事件，多行文本会丢换行、连续空格在部分应用里被吞掉。
-- **固定码率弱网兜底**：自定义码率改为「上限」而不是死守值。链路拥塞时 ABR 会按延迟把有效码率等比下调（最低约 1 Mbps），网络恢复后再回到用户设定的码率；修复固定码率（如 30 Mbps / 500 Mbps）下遇到弱网时帧越堆越大、卡到只剩 1~3 fps 的问题。
+- **修复控制端画面冻结、断开重连仍显示旧画面**：客户端 GPU 纹理渲染的复用像素池以前按 4 块无条件轮换，Flutter 光栅线程 / WindowServer 还在合成的 IOSurface 可能被解码线程同时写入，在 AMD 显卡的 Intel Mac 上会把 GPU 合成卡死，整个窗口不再重绘（后台数据其实仍在 30~49 fps 解码，重连也只是旧画面，只能重启应用）。现在解码线程会避开「当前已发布」和「最近一次交给 Flutter 合成」的两块缓冲，绝不覆盖正在显示的 IOSurface；GPU 转换与 `textureFrameAvailable` 通知也移出串行锁，`copyPixelBuffer` 不再等待解码线程。
+- **若仍遇到画面卡住**：到「设置 → 显示 → 渲染模式」切到「软件渲染（CPU）」后重新连接，可绕开 GPU 纹理路径。
+- **沿用 2.0.11 能力**：粘贴多行文本并保留空格与换行（换行/制表符/空格按 Return / Tab / Space 虚拟键码投递）；固定码率弱网兜底（自定义码率作为上限，拥塞时 ABR 自动下调，最低约 1 Mbps）。
 - **沿用 2.0.10 能力**：真实系统剪贴板同步、自动码率、自动帧率（不低于 60fps 上限自适应）、延迟与队列优化、VideoToolbox 零拷贝硬解、ScreenCaptureKit 系统声音回环等。
 
 ## 功能
