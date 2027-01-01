@@ -4,7 +4,7 @@
 
 **KgdDesk macOS 客户端 / 被控端** · Flutter 界面 + Rust 核心 · 兼容 RustDesk 协议
 
-![Version](https://img.shields.io/badge/version-2.0.13-blue)
+![Version](https://img.shields.io/badge/version-2.0.14-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,12 +38,14 @@
 
 ## 当前版本
 
-**2.0.13**（构建号 28）
+**2.0.14**（构建号 29）
 
-- **修复码率怎么调都上不去（实测卡在约 8 Mbps）**：被控端的 VideoToolbox 编码器（`hevc_videotoolbox` / `h264_videotoolbox`）只在创建时读取一次码率，运行期改码率不会生效，所以无论选自动码率还是把自定义码率拉到 61 / 159 / 500 Mbps，实际编码始终停在启动时按分辨率与画质换算出的值（2560×1440 约 5 Mbps、3008×1692 约 8 Mbps），自动 ABR 的画质调整也同样是空转。现在码率变化时会按新码率重建 VideoToolbox 编码会话，自定义码率上限（最高 500 Mbps）与自动码率均真正生效。**需要被控端也升级到 2.0.13**（Windows 端待同步该修复）。
-- **修复控制 Mac 时 H.265 偶尔退化成 AV1**：某一帧丢参考帧（`Could not find ref with POC 0`）后 ffmpeg 解码器会停在待排空状态，随后两帧接连报 EAGAIN，3 次失败就把 H.265 标记为「不支持」并通知对端，对端随即改用 CPU 软编 AV1，帧率只有 20 多且画面发糊，直到重连才恢复。现在单帧解错会立刻重建解码上下文，丢弃旧帧等待下一个关键帧并请求刷新，连续失败只重建解码器，绝不把 H.265 拉黑；只有解码器真的创建失败才上报不支持。
-- **连接更稳更快**：没有 WebRTC offer 时不再同时发两路重复的 TCP punch 请求（此前每点一次连接，rendezvous 会被同一目标轮询两次，对端被要求建两次 relay，容易触发 `Please try later` / 中继配对超时）；直连 punch 每轮等待从 3 / 6 / 9 秒（最长 18 秒）缩短为 1.5 / 2 / 2.5 秒（最长 6 秒），直连不通时能更快落到中继，减少一直停在「正在连接…」。若仍多次超时，请检查自建 hbbs / hbbr 服务器。
-- **沿用 2.0.12 / 2.0.11 / 2.0.10 能力**：修复 GPU 纹理渲染画面冻结、多行粘贴保留空格换行、固定码率弱网兜底、真实剪贴板同步、VideoToolbox 零拷贝硬解、ScreenCaptureKit 系统声音回环等。
+- **修复控制一段时间后画面卡死（只能退出软件重开）**：2.0.12 起的零拷贝纹理缓冲池只避开「当前帧」和「最近交给 Flutter 的一帧」，但 Flutter 引擎 / WindowServer 可能还捏着更早的 IOSurface 在合成，解码线程轮换回绕时就会写进正在被 GPU 采样的表面，画面随即定格，重连后仍是旧画面。现在选缓冲时会用 `IOSurfaceIsInUse` 跳过所有仍被占用的表面；池里 4 块都被占时临时新建一块缓冲来写，绝不复用正在被读的表面。同时防止多路并发做 GPU 转换互相覆盖，`VTPixelTransferSession` 失效会自动重建并重试一次。
+- **纹理写入失败不再静默**：插件把每帧写入成功/失败回传给 Rust，日志出现 `zero-copy texture rejected frame ... failures` / `zero-copy texture recovered after N failed frames`，以后再遇到画面问题可直接从日志判断断在解码还是呈现。
+- **连接失败自动重试**：首次连接遇到「远程电脑处于离线状态」也自动重试（不再要求之前连过；45 秒窗口，退避 1/2/4/8 秒封顶），中继超时同样 30 秒内自动重试；中继请求从 3 次 × 18 秒改为 5 次 × 6 秒，最多半分钟报错。
+- **黑屏 / 一直「等待画面传输」看门狗**：连上后 4 秒没有首帧 → 自动请求刷新关键帧 2 次 → 自动重连 2 次，不再需要手动重连。
+- **码率恢复更及时**：以前「帧率正常但码率只剩几十 kB/s」时会被 `speed < 80 kB/s` 的门限当成静止画面而不再重发画质/码率，现在只按帧率判断，被控端 ABR 把码率压垮时 8 秒内会补发一次设置把画质拉回来。注：自定义码率最高值仍受被控端限制——Windows 客户端 1.7.7 还没有 `custom_bitrate` 处理，Mac 控制 Windows 时只能走旧协议画质近似（1440p 约 8 Mbps 封顶），Mac→Mac 需两端都 ≥ 2.0.13 才能吃满自定义码率。
+- **沿用 2.0.13 / 2.0.12 / 2.0.11 能力**：VideoToolbox 动态码率重建、H.265 解码出错不再降级 AV1、连接 punch 提速、多行粘贴保留空格换行、零拷贝硬解等。
 
 ## 功能
 

@@ -330,12 +330,16 @@ pub type FlutterRgbaRendererPluginOnCvPixelBuffer = unsafe extern "C" fn(
     pixel_buffer: *mut c_void,
     width: c_int,
     height: c_int,
-);
+) -> c_int;
 
 /// 纹理插件是否带零拷贝符号（旧版插件 / 非 macOS 为 false）
 #[cfg(target_os = "macos")]
 static CV_PIXBUF_AVAILABLE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+// 零拷贝纹理通路统计：插件拒绝/失败写纹理的帧数，用于排查「视频线程正常但画面卡死」。
+static ZC_FAIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ZC_FAIL_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ZC_OK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[inline]
 pub fn cv_pixbuf_available() -> bool {
@@ -616,14 +620,40 @@ impl VideoRenderer {
             let pb = rgba.hw_pixbuf;
             // 所有权转给插件（指针已 retain 过，插件 takeRetainedValue）
             rgba.hw_pixbuf = 0;
-            unsafe {
+            let ok = unsafe {
                 cv_func(
                     info.texture_rgba_ptr as _,
                     pb as _,
                     rgba.w as _,
                     rgba.h as _,
-                )
+                ) != 0
             };
+            // 插件返回 false 表示这一帧没能写进纹理/没能通知 Flutter（缓冲都在被读、
+            // GPU 转换失败等）。以前这个返回值被直接丢掉，画面卡死时日志里一点线索都没有。
+            if !ok {
+                use std::sync::atomic::Ordering;
+                let fails = ZC_FAIL.fetch_add(1, Ordering::Relaxed) + 1;
+                ZC_OK.store(0, Ordering::Relaxed);
+                if fails - ZC_FAIL_LOGGED.load(Ordering::Relaxed) >= 30 || fails == 1 {
+                    ZC_FAIL_LOGGED.store(fails, Ordering::Relaxed);
+                    log::warn!(
+                        "zero-copy texture rejected frame: {} failures so far (size {}x{})",
+                        fails,
+                        rgba.w,
+                        rgba.h
+                    );
+                }
+            } else {
+                use std::sync::atomic::Ordering;
+                let ok_frames = ZC_OK.fetch_add(1, Ordering::Relaxed) + 1;
+                if ok_frames == 1 && ZC_FAIL.load(Ordering::Relaxed) > 0 {
+                    log::info!(
+                        "zero-copy texture recovered after {} failed frames",
+                        ZC_FAIL.swap(0, Ordering::Relaxed)
+                    );
+                    ZC_FAIL_LOGGED.store(0, Ordering::Relaxed);
+                }
+            }
             crate::client::VIDEO_SHOWN_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             #[cfg(feature = "hwcodec")]
             scrap::hwcodec::perf::set_copy(copy_start.elapsed().as_micros() as _);
@@ -636,6 +666,32 @@ impl VideoRenderer {
         } else {
             // 插件符号没拿到（framework 没加载 / dylib 缺失）时不要假装成功，
             // 否则调用方会跳过软渲染，画面直接黑掉。
+            let Some(func) = &self.on_rgba_func else {
+                return None;
+            };
+            let copy_start = std::time::Instant::now();
+            unsafe {
+                func(
+                    info.texture_rgba_ptr as _,
+                    rgba.raw.as_ptr() as _,
+                    rgba.raw.len() as _,
+                    rgba.w as _,
+                    rgba.h as _,
+                    rgba.align() as _,
+                )
+            };
+            crate::client::VIDEO_SHOWN_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(feature = "hwcodec")]
+            scrap::hwcodec::perf::set_copy(copy_start.elapsed().as_micros() as _);
+            if info.notify_render_type != Some(RenderType::PixelBuffer) {
+                info.notify_render_type = Some(RenderType::PixelBuffer);
+                Some(true)
+            } else {
+                Some(false)
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
             let Some(func) = &self.on_rgba_func else {
                 return None;
             };

@@ -1572,10 +1572,11 @@ impl<T: InvokeUiSession> Remote<T> {
         speed_kbps: f32,
         active_fps: i32,
     ) {
-        // 静止画面时编码器几乎不发帧（speed 0~30kB/s、帧率 1~2/s），这是正常的，
-        // 不能当成「码率被 ABR 砍了」反复重发画质；旧版日志里每 8 秒刷一次
-        // `re-asserted: speed 0 kB/s` 就是误判，还可能打扰被控端编码参数。
-        if active_fps < 5 || speed_kbps < 80.0 {
+        // 静止画面时编码器几乎不发帧（帧率 1~2/s），这是正常的，不能当成「码率被
+        // ABR 砍了」反复重发画质。但只看帧率判断：被控端 ABR 把码率压垮时帧率照样
+        // 有 25+/s、速度却只有几十 kB/s（每帧都是糊的极小帧），以前加了
+        // `speed_kbps < 80` 这个条件，恰好把这种最该恢复的情况也放过了。
+        if active_fps < 5 {
             self.quality_low_ticks = 0;
             return;
         }

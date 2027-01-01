@@ -8,6 +8,7 @@
 import Foundation
 import FlutterMacOS
 import CoreVideo
+import IOSurface
 import VideoToolbox
 
 @objc public class TextRgba: NSObject, FlutterTexture {
@@ -37,6 +38,31 @@ import VideoToolbox
     // 交过来，这里在 GPU 上（VTPixelTransferSession）转成 BGRA 写进复用池，
     // 全程不落 CPU 内存。详见 FlutterRgbaRendererPluginOnCVPixelBuffer。
     private var transferSession: VTPixelTransferSession?
+    // 同一时刻只允许一路 GPU 转换写缓冲（多显示器 / 多会话共用同一个 texture 时防并发覆盖）。
+    private var transferBusy = false
+    private var lastFailLogTime: CFTimeInterval = 0
+    private var failCountSinceLog = 0
+    private var busySkipFrames = 0
+
+    /// 判断某块像素缓冲的 IOSurface 是否仍被别的进程（Flutter 引擎光栅线程 / WindowServer）
+    /// 占用。只要还在用就绝不能往里写，否则 GPU 边读边写会把画面卡死。
+    private func isSurfaceBusy(_ pb: CVPixelBuffer) -> Bool {
+        guard let surf = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() else {
+            return false
+        }
+        return IOSurfaceIsInUse(surf)
+    }
+
+    private func throttledFailLog(_ msg: String) {
+        let now = CACurrentMediaTime()
+        if now - lastFailLogTime > 5 {
+            NSLog("KgdDesk: %@ (failed %d frames in last window, busy-skipped %d)",
+                  msg, failCountSinceLog, busySkipFrames)
+            lastFailLogTime = now
+            failCountSinceLog = 0
+            busySkipFrames = 0
+        }
+    }
 
     public static func new(registry: FlutterTextureRegistry?) -> TextRgba {
         let textRgba = TextRgba()
@@ -55,20 +81,43 @@ import VideoToolbox
         }
     }
 
-    /// 选一块可写的缓冲：避开当前已发布的缓冲，以及最近一次交给 Flutter 合成的缓冲。
-    /// Flutter 没来取帧时（窗口被遮挡、光栅线程忙），轮换如果照常回绕就会写进
-    /// Flutter / WindowServer 还在采样的那块 IOSurface，GPU 边读边写会花屏甚至卡死画面。
-    private func nextWritableIndex() -> Int {
+    /// 选一块可写的缓冲：避开当前已发布的缓冲、最近一次交给 Flutter 合成的缓冲，
+    /// 以及 IOSurface 仍被 Flutter / WindowServer 占用的缓冲。
+    /// Flutter 没来取帧、或者引擎仍拿着更早的一帧在做合成时，轮换如果照常回绕就会
+    /// 写进还在被采样的那块 IOSurface，GPU 边读边写会花屏甚至卡死画面。
+    /// 返回 -1 表示池里此刻没有安全的缓冲可用，调用方应临时新建一块而不是硬写。
+    private func pickWritableIndex() -> Int {
         let count = pool.count
-        guard count > 0 else { return 0 }
+        guard count > 0 else { return -1 }
         var idx = poolIndex % count
         for _ in 0..<count {
-            if idx != currentIndex && idx != lastCopiedIndex {
+            if idx != currentIndex && idx != lastCopiedIndex && !isSurfaceBusy(pool[idx]) {
                 return idx
             }
             idx = (idx + 1) % count
         }
-        return poolIndex % count
+        // 所有候选都还在被 GPU 读：宁可临时新建缓冲（见 markCvPixelBufferAvailable），
+        // 只有 CPU 拷贝路径（锁内短拷贝）才退而求其次写进这里。
+        return -1
+    }
+
+    private func nextWritableIndex() -> Int {
+        let count = pool.count
+        guard count > 0 else { return 0 }
+        var idx = poolIndex % count
+        var fallback = -1
+        for _ in 0..<count {
+            if idx != currentIndex && idx != lastCopiedIndex {
+                if !isSurfaceBusy(pool[idx]) {
+                    return idx
+                }
+                if fallback < 0 {
+                    fallback = idx
+                }
+            }
+            idx = (idx + 1) % count
+        }
+        return fallback >= 0 ? fallback : poolIndex % count
     }
 
     private func pixelBufferAttributes() -> [String: Any] {
@@ -166,34 +215,80 @@ import VideoToolbox
     /// 比解码后回读内存再 libyuv 转换省 15ms/帧左右。
     @objc public func markCvPixelBufferAvailable(_ pixelBuffer: UnsafeMutableRawPointer, width: Int, height: Int) -> Bool {
         let src = Unmanaged<CVPixelBuffer>.fromOpaque(pixelBuffer).takeRetainedValue()
-        // 1) 锁内只做状态操作：准备复用池、挑一块可写缓冲
-        let picked: (buffer: CVPixelBuffer, index: Int)? = queue.sync {
+        // 1) 锁内只做状态操作：准备复用池、挑一块可写缓冲。
+        //    pickedIndex == -1 表示池里的缓冲都还被占用（Flutter/WindowServer 仍在读），
+        //    这时临时新建一块缓冲来写，绝不复用正在被读的 IOSurface。
+        let picked: (buffer: CVPixelBuffer?, index: Int, transfer: VTPixelTransferSession)? = queue.sync { () -> (buffer: CVPixelBuffer?, index: Int, transfer: VTPixelTransferSession)? in
             guard width > 0 && height > 0 else {
                 return nil
             }
             guard ensurePool(width: width, height: height), !pool.isEmpty else {
                 return nil
             }
+            if self.transferBusy {
+                // 上一帧的 GPU 转换还没结束（多显示器/多路会话并发），丢掉这一帧
+                self.busySkipFrames += 1
+                return nil
+            }
             if self.transferSession == nil {
                 var session: VTPixelTransferSession?
                 let status = VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session)
                 guard status == noErr, let s = session else {
-                    NSLog("KgdDesk: VTPixelTransferSessionCreate failed: %d", status)
+                    self.throttledFailLog("VTPixelTransferSessionCreate failed: \(status)")
                     return nil
                 }
                 self.transferSession = s
             }
-            let idx = nextWritableIndex()
-            self.poolIndex = (idx + 1) % self.pool.count
-            return (self.pool[idx], idx)
+            guard let transfer = self.transferSession else {
+                return nil
+            }
+            let idx = pickWritableIndex()
+            self.transferBusy = true
+            if idx >= 0 {
+                self.poolIndex = (idx + 1) % self.pool.count
+                return (self.pool[idx], idx, transfer)
+            }
+            self.busySkipFrames += 1
+            return (nil, -1, transfer)
         }
-        guard let (dst, dstIndex) = picked, let transfer = self.transferSession else {
+        guard let (poolBuffer, dstIndex, transfer) = picked else {
             return false
         }
+        // 池里没有安全缓冲：这一帧单独分配，交给 Flutter 合成完由 ARC 释放
+        var fresh: CVPixelBuffer?
+        let dst: CVPixelBuffer
+        if let pb = poolBuffer {
+            dst = pb
+        } else {
+            let result = CVPixelBufferCreate(
+                kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
+                pixelBufferAttributes() as CFDictionary, &fresh)
+            guard result == kCVReturnSuccess, let pb = fresh else {
+                queue.sync { self.transferBusy = false }
+                failCountSinceLog += 1
+                throttledFailLog("temporary CVPixelBufferCreate failed: \(result)")
+                return false
+            }
+            dst = pb
+        }
         // 2) GPU 转换放在锁外：copyPixelBuffer 是 Flutter 光栅线程在调，不能让它等 GPU
-        let status = VTPixelTransferSessionTransferImage(transfer, from: src, to: dst)
+        var status = VTPixelTransferSessionTransferImage(transfer, from: src, to: dst)
+        if status != noErr {
+            // 转换会话偶尔会被 VideoToolbox 判失效，重建后再试一次
+            NSLog("KgdDesk: VTPixelTransferSessionTransferImage failed: %d, recreating session", status)
+            var newSession: VTPixelTransferSession?
+            if VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &newSession) == noErr,
+               let s = newSession {
+                status = VTPixelTransferSessionTransferImage(s, from: src, to: dst)
+                if status == noErr {
+                    queue.sync { self.transferSession = s }
+                }
+            }
+        }
         guard status == noErr else {
-            NSLog("KgdDesk: VTPixelTransferSessionTransferImage failed: %d", status)
+            queue.sync { self.transferBusy = false }
+            failCountSinceLog += 1
+            throttledFailLog("VTPixelTransferSessionTransferImage failed: \(status)")
             return false
         }
         // 3) 锁内只发布指针，通知 Flutter 也放在锁外，避免锁顺序反转
@@ -202,6 +297,7 @@ import VideoToolbox
             self.currentIndex = dstIndex
             self.width = width
             self.height = height
+            self.transferBusy = false
         }
         if self.textureId != -1 {
             self.registry?.textureFrameAvailable(self.textureId)

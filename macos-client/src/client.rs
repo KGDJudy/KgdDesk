@@ -2023,7 +2023,12 @@ impl Client {
         let mut uuid = "".to_owned();
         let mut ipv4 = true;
 
-        for i in 1..=3 {
+        // 正常的 hbbs 一秒内就会回 relay 响应，每次干等 18s 只试 3 次，一次丢包就要
+        // 卡 18s、最坏 ~54s 才报「Failed to connect via relay server」。改成 5 次 × 6s：
+        // 每次都会重新向对端推一次 RequestRelay，对端恢复在线后第一时间就能接上。
+        const RELAY_REPLY_TIMEOUT: u64 = 6_000;
+        const RELAY_ATTEMPTS: i32 = 5;
+        for i in 1..=RELAY_ATTEMPTS {
             // use different socket due to current hbbs implementation requiring different nat address for each attempt
             let mut socket = connect_tcp(rendezvous_server, CONNECT_TIMEOUT)
                 .await
@@ -2056,7 +2061,7 @@ impl Client {
             socket.send(&msg_out).await?;
 
             if let Some(msg_in) =
-                crate::get_next_nonkeyexchange_msg(&mut socket, Some(CONNECT_TIMEOUT)).await
+                crate::get_next_nonkeyexchange_msg(&mut socket, Some(RELAY_REPLY_TIMEOUT)).await
             {
                 if let Some(rendezvous_message::Union::RelayResponse(rs)) = msg_in.union {
                     if !rs.refuse_reason.is_empty() {

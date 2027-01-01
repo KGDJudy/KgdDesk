@@ -4,7 +4,7 @@
 
 **KgdDesk macOS client / host** · Flutter UI + Rust core · RustDesk-compatible protocol
 
-![Version](https://img.shields.io/badge/version-2.0.13-blue)
+![Version](https://img.shields.io/badge/version-2.0.14-blue)
 ![macOS](https://img.shields.io/badge/macOS-12.3%2B-black)
 ![Arch](https://img.shields.io/badge/arch-Intel%20x86__64-lightgrey)
 ![Codec](https://img.shields.io/badge/H.264%20%2F%20H.265-VideoToolbox-green)
@@ -38,12 +38,14 @@ Settings → Display: H.265 preferred, falling back to H.264 / VP9 when the peer
 
 ## Latest version
 
-**2.0.13** (build 28)
+**2.0.14** (build 29)
 
-- **Fixes bitrate sticking around 8 Mbps no matter what you set**: the VideoToolbox encoders on the controlled side (`hevc_videotoolbox` / `h264_videotoolbox`) only read the bitrate when they are created; changing it at runtime has no effect. So whether you pick auto bitrate or drag the custom bitrate to 61 / 159 / 500 Mbps, the encoder stayed at the value derived from resolution and quality at startup (about 5 Mbps at 2560×1440, about 8 Mbps at 3008×1692), and the ABR quality adjustments were no-ops as well. Now a bitrate change rebuilds the VideoToolbox encoder session at the new bitrate, so both the custom ceiling (up to 500 Mbps) and auto bitrate really take effect. **The controlled machine must also run 2.0.13** (the Windows client still needs this fix ported).
-- **Fixes H.265 occasionally degrading to AV1 when controlling a Mac**: after a frame with a missing reference (`Could not find ref with POC 0`), the ffmpeg decoder stays in a draining state and the next two frames fail with EAGAIN; after 3 failures H.265 was marked "unsupported" and reported to the peer, which then switched to CPU software AV1 (around 20 fps, blurry) until reconnecting. Now a decode error immediately rebuilds the decoder context, discards stale frames until the next keyframe and requests a refresh; repeated failures only recreate the decoder and never blacklist H.265. A codec is reported unsupported only when its decoder cannot be created at all.
-- **Faster, more reliable connection**: without a WebRTC offer the client no longer fires two duplicate TCP punch requests at once (each click made the rendezvous poll the target twice and asked the peer to create two relays, which easily triggered `Please try later` / relay pairing timeouts); each direct-punch wait was cut from 3 / 6 / 9 s (up to 18 s) to 1.5 / 2 / 2.5 s (up to 6 s), so a failed direct attempt falls back to relay much sooner instead of hanging on "Connecting...". If timeouts persist, check the self-hosted hbbs / hbbr server.
-- **Carried over from 2.0.12 / 2.0.11 / 2.0.10**: frozen GPU texture rendering fix, multi-line paste with spaces and line breaks, fixed-bitrate weak-network fallback, real clipboard sync, zero-copy VideoToolbox decoding, ScreenCaptureKit system audio loopback, and more.
+- **Fixes the frozen picture after a while of control (previously only quitting the app helped)**: the zero-copy texture pool added in 2.0.12 only skipped the "current" buffer and the "last one handed to Flutter", but the Flutter engine / WindowServer can still hold earlier IOSurfaces for compositing; when the rotation wrapped around it wrote into a surface the GPU was still sampling, freezing the picture and making even a reconnect show the stale frame. Buffers whose `IOSurfaceIsInUse` is true are now skipped, and when all 4 pooled buffers are busy a fresh buffer is allocated for that frame instead of overwriting a surface being read. Overlapping GPU transfers are also rejected, and a failed `VTPixelTransferSession` is recreated and retried once.
+- **Texture write failures are no longer silent**: the plugin reports success/failure per frame back to Rust, so the log shows `zero-copy texture rejected frame ... failures` / `zero-copy texture recovered after N failed frames` to tell decoding faults from presentation faults.
+- **Automatic retry on connection failures**: "Remote desktop is offline" now auto-retries on the very first connection too (no longer requires a previous session; 45 s window, 1/2/4/8 s capped backoff), relay timeouts auto-retry within 30 s; relay requests changed from 3 × 18 s to 5 × 6 s, failing in half a minute at worst.
+- **Black screen / stuck "waiting for image" watchdog**: no first frame 4 s after connecting → requests a keyframe refresh twice → auto-reconnects twice, no manual reconnect needed.
+- **Faster bitrate recovery**: when the frame rate is normal but the bitrate was crushed to tens of kB/s, the old `speed < 80 kB/s` gate treated it as a static screen and never re-sent the quality/bitrate option. Now it is judged by frame rate alone, so a crushed ABR setting is restored within 8 s. Note: the custom bitrate ceiling still depends on the controlled side — Windows 1.7.7 does not handle `custom_bitrate` yet, so Mac→Windows falls back to the legacy quality approximation (capped at about 8 Mbps for 1440p); Mac→Mac needs both ends ≥ 2.0.13 to use the full custom bitrate.
+- **Carried over from 2.0.13 / 2.0.12 / 2.0.11**: VideoToolbox encoder rebuild on bitrate change, no H.265→AV1 degradation on decode errors, faster punch, multi-line paste keeping spaces/newlines, zero-copy hardware decoding, and more.
 
 ## Features
 
