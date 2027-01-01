@@ -1,5 +1,5 @@
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::ipc::Connection;
+use crate::ipc::{Connection, ConnectionReader, ConnectionWriter};
 #[cfg(not(any(target_os = "ios")))]
 use crate::ipc::{self, Data};
 #[cfg(target_os = "windows")]
@@ -154,12 +154,81 @@ pub struct Client {
     tx: UnboundedSender<Data>,
 }
 
+/// Outgoing IPC frame queued for the dedicated writer task.
+///
+/// Reads and writes are split into separate tasks so a blocking pipe write (peer not
+/// reading yet) never stops this side from draining the pipe in the other direction.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+enum IpcOutMsg {
+    Data(Data),
+    /// A message followed by a raw payload frame (e.g. `ClipboardNonFile`).
+    DataRaw(Data, bytes::Bytes),
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn ipc_writer_loop(
+    mut writer: ConnectionWriter,
+    mut rx: mpsc::UnboundedReceiver<IpcOutMsg>,
+    // Dropped when the task ends so the runner can notice a dead writer.
+    closed: mpsc::UnboundedSender<()>,
+) {
+    while let Some(msg) = rx.recv().await {
+        match msg {
+            IpcOutMsg::Data(Data::FileBlockFromCM {
+                id,
+                file_num,
+                data,
+                compressed,
+                conn_id,
+            }) => {
+                // Send metadata first (data field is skipped by serde), then raw data bytes.
+                if let Err(e) = writer
+                    .send(&Data::FileBlockFromCM {
+                        id,
+                        file_num,
+                        data: bytes::Bytes::new(), // placeholder, skipped by serde
+                        compressed,
+                        conn_id,
+                    })
+                    .await
+                {
+                    log::error!("error sending FileBlockFromCM metadata: {}", e);
+                    break;
+                }
+                if let Err(e) = writer.send_raw(data).await {
+                    log::error!("error sending FileBlockFromCM data: {}", e);
+                    break;
+                }
+            }
+            IpcOutMsg::Data(data) => {
+                if let Err(e) = writer.send(&data).await {
+                    log::error!("error encountered in IPC task, quitting: {}", e);
+                    break;
+                }
+            }
+            IpcOutMsg::DataRaw(data, raw) => {
+                if let Err(e) = writer.send(&data).await {
+                    log::error!("error encountered in IPC task, quitting: {}", e);
+                    break;
+                }
+                if let Err(e) = writer.send_raw(raw).await {
+                    log::error!("error encountered in IPC task, quitting: {}", e);
+                    break;
+                }
+            }
+        }
+    }
+    let _ = closed;
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct IpcTaskRunner<T: InvokeUiCM> {
-    stream: Connection,
+    reader: ConnectionReader,
     cm: ConnectionManager<T>,
     tx: mpsc::UnboundedSender<Data>,
     rx: mpsc::UnboundedReceiver<Data>,
+    writer_tx: mpsc::UnboundedSender<IpcOutMsg>,
+    writer_closed: mpsc::UnboundedReceiver<()>,
     close: bool,
     running: bool,
     conn_id: i32,
@@ -534,11 +603,9 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
         {
             if ContextSend::is_enabled() {
                 log::debug!("Clipboard is enabled");
-                allow_err!(
-                    self.stream
-                        .send(&Data::ClipboardFile(clipboard::ClipboardFile::MonitorReady))
-                        .await
-                );
+                let _ = self.writer_tx.send(IpcOutMsg::Data(Data::ClipboardFile(
+                    clipboard::ClipboardFile::MonitorReady,
+                )));
             }
         }
         let (tx_log, mut rx_log) = mpsc::unbounded_channel::<String>();
@@ -546,7 +613,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
         self.running = false;
         loop {
             tokio::select! {
-                res = self.stream.next() => {
+                res = self.reader.next() => {
                     match res {
                         Err(err) => {
                             log::info!("cm ipc connection closed: {}", err);
@@ -606,7 +673,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 }
                                 Data::FS(mut fs) => {
                                     if let ipc::FS::WriteBlock { id, file_num, data: _, compressed } = fs {
-                                        if let Ok(bytes) = self.stream.next_raw().await {
+                                        if let Ok(bytes) = self.reader.next_raw().await {
                                             fs = ipc::FS::WriteBlock{id, file_num, data:bytes.into(), compressed};
                                             handle_fs(fs, &mut write_jobs, &mut self.read_jobs, &self.tx, Some(&tx_log), self.conn_id).await;
                                         }
@@ -701,14 +768,16 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                                     special_name: c.special_name,
                                                 });
                                             }
-                                            allow_err!(self.stream.send(&Data::ClipboardNonFile(Some(("".to_owned(), main_data)))).await);
-                                            if !raw_contents.is_empty() {
-                                                allow_err!(self.stream.send_raw(raw_contents.into()).await);
+                                            let data = Data::ClipboardNonFile(Some(("".to_owned(), main_data)));
+                                            if raw_contents.is_empty() {
+                                                let _ = self.writer_tx.send(IpcOutMsg::Data(data));
+                                            } else {
+                                                let _ = self.writer_tx.send(IpcOutMsg::DataRaw(data, raw_contents.into()));
                                             }
                                         }
                                         Err(e) => {
                                             log::debug!("Failed to get clipboard content. {}", e);
-                                            allow_err!(self.stream.send(&Data::ClipboardNonFile(Some((format!("{}", e), vec![])))).await);
+                                            let _ = self.writer_tx.send(IpcOutMsg::Data(Data::ClipboardNonFile(Some((format!("{}", e), vec![])))));
                                         }
                                     }
                                 }
@@ -721,35 +790,11 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                     }
                 }
                 Some(data) = self.rx.recv() => {
-                    // For FileBlockFromCM, data is sent separately via send_raw (data field has #[serde(skip)]).
-                    // This avoids JSON encoding overhead for large binary data.
-                    // This mirrors the WriteBlock pattern in start_ipc (see rx_to_cm handler).
-                    //
-                    // Note: Empty data (for empty files) is correctly handled. BytesCodec with raw=false
-                    // (the default for IPC connections) adds a length prefix, so send_raw(Bytes::new())
-                    // sends a 1-byte frame that next_raw() can correctly receive as empty data.
-                    if let Data::FileBlockFromCM { id, file_num, ref data, compressed, conn_id } = data {
-                        // Send metadata first (data field is skipped by serde), then raw data bytes
-                        if let Err(e) = self.stream.send(&Data::FileBlockFromCM {
-                            id,
-                            file_num,
-                            data: bytes::Bytes::new(), // placeholder, skipped by serde
-                            compressed,
-                            conn_id,
-                        }).await {
-                            log::error!("error sending FileBlockFromCM metadata: {}", e);
-                            break;
-                        }
-                        if let Err(e) = self.stream.send_raw(data.clone()).await {
-                            log::error!("error sending FileBlockFromCM data: {}", e);
-                            break;
-                        }
-                        continue;
-                    }
-                    if let Err(e) = self.stream.send(&data).await {
-                        log::error!("error encountered in IPC task, quitting: {}", e);
-                        break;
-                    }
+                    // Everything heading to the peer goes through the writer task. Sending
+                    // inline here blocked this whole select (including pipe reads and the
+                    // read-job timer) whenever the pipe was full, which deadlocked file
+                    // transfers when both directions were busy.
+                    let authorized = matches!(data, Data::Authorize);
                     match &data {
                         Data::SwitchPermission{name: _name, enabled: _enabled} => {
                             #[cfg(target_os = "windows")]
@@ -757,13 +802,21 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 self.file_transfer_enabled = *_enabled;
                             }
                         }
-                        Data::Authorize => {
-                            self.running = true;
-                            break;
-                        }
                         _ => {
                         }
                     }
+                    if self.writer_tx.send(IpcOutMsg::Data(data)).is_err() {
+                        log::error!("error encountered in IPC task, quitting: writer closed");
+                        break;
+                    }
+                    if authorized {
+                        self.running = true;
+                        break;
+                    }
+                },
+                _ = self.writer_closed.recv() => {
+                    log::error!("cm ipc writer closed");
+                    break;
                 },
                 clip_file = rx_clip.recv() => match clip_file {
                     Some(_clip) => {
@@ -814,12 +867,18 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
 
     async fn ipc_task(stream: Connection, cm: ConnectionManager<T>) {
         log::debug!("ipc task begin");
+        let (reader, writer) = stream.into_split();
         let (tx, rx) = mpsc::unbounded_channel::<Data>();
+        let (writer_tx, writer_rx) = mpsc::unbounded_channel::<IpcOutMsg>();
+        let (writer_closed_tx, writer_closed) = mpsc::unbounded_channel::<()>();
+        let writer_task = tokio::spawn(ipc_writer_loop(writer, writer_rx, writer_closed_tx));
         let mut task_runner = Self {
-            stream,
+            reader,
             cm,
             tx,
             rx,
+            writer_tx,
+            writer_closed,
             close: true,
             running: true,
             conn_id: 0,
@@ -833,6 +892,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
         while task_runner.running {
             task_runner.run().await;
         }
+        writer_task.abort();
         if task_runner.conn_id > 0 {
             task_runner
                 .cm

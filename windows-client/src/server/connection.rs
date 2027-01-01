@@ -5358,6 +5358,12 @@ impl Connection {
                 crate::display_output::sync_virtual_refresh(o.custom_fps as _);
             }
         }
+        if o.custom_bitrate != 0 {
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .user_custom_bitrate(self.inner.id(), o.custom_bitrate);
+        }
         if let Some(q) = o.supported_decoding.clone().take() {
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
@@ -6480,6 +6486,7 @@ impl Connection {
             && option.image_quality.enum_value() == Ok(ImageQuality::NotSet)
             && option.custom_image_quality == 0
             && option.custom_fps == 0
+            && option.custom_bitrate == 0
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6611,6 +6618,9 @@ impl Connection {
         if option.custom_fps >= 0 {
             scoped.custom_fps = option.custom_fps;
         }
+        if option.custom_bitrate != 0 {
+            scoped.custom_bitrate = option.custom_bitrate;
+        }
         scoped.supported_decoding = option.supported_decoding.clone();
         if let Ok(value) = option.disable_audio.enum_value() {
             scoped.disable_audio = value.into();
@@ -6641,6 +6651,7 @@ impl Connection {
         option.image_quality.enum_value() != Ok(ImageQuality::NotSet)
             || option.custom_image_quality != 0
             || option.custom_fps != 0
+            || option.custom_bitrate != 0
             || option.supported_decoding.is_some()
             || !Self::is_bool_option_not_set(option.lock_after_session_end)
             || !Self::is_bool_option_not_set(option.show_remote_cursor)
@@ -6951,46 +6962,91 @@ async fn start_ipc(
         bail!("Failed to connect to connection manager");
     }
 
-    let mut stream = stream.ok_or(anyhow!("none stream"))?;
+    let stream = stream.ok_or(anyhow!("none stream"))?;
+    let (reader, writer) = stream.into_split();
+    let (tx_reply, rx_reply) = mpsc::unbounded_channel::<ipc::Data>();
+    // Reads and writes run as independent loops. Doing both in one `select!` deadlocked
+    // file transfers: when the pipe was full, `send().await` blocked the loop from
+    // reading, while the CM process was itself blocked writing to a pipe we were not
+    // draining. Each direction now always drains regardless of the other one.
+    let reader_loop = ipc_cm_reader_loop(reader, tx_from_cm, tx_reply);
+    let writer_loop = ipc_cm_writer_loop(writer, rx_to_cm, rx_reply);
+    tokio::select! {
+        res = reader_loop => res,
+        res = writer_loop => res,
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn ipc_cm_reader_loop<T>(
+    mut reader: crate::ipc::ConnectionReaderTmpl<T>,
+    tx_from_cm: mpsc::UnboundedSender<ipc::Data>,
+    tx_reply: mpsc::UnboundedSender<ipc::Data>,
+) -> ResultType<()>
+where
+    T: hbb_common::tokio::io::AsyncRead + hbb_common::tokio::io::AsyncWrite + Unpin,
+{
     loop {
-        tokio::select! {
-            res = stream.next() => {
-                match res {
-                    Err(err) => {
-                        return Err(err.into());
-                    }
-                    Ok(Some(data)) => {
-                        match data {
-                            ipc::Data::ClickTime(_)=> {
-                                let ct = CLICK_TIME.load(Ordering::SeqCst);
-                                let data = ipc::Data::ClickTime(ct);
-                                stream.send(&data).await?;
-                            }
-                            // FileBlockFromCM: data is always sent separately via send_raw.
-                            // The data field has #[serde(skip)], so it's empty after deserialization.
-                            // Read the raw data bytes following this message.
-                            //
-                            // Note: Empty data (for empty files) is correctly handled. BytesCodec with
-                            // raw=false adds a length prefix, so next_raw() returns empty BytesMut for
-                            // zero-length frames. This mirrors the WriteBlock pattern below.
-                            ipc::Data::FileBlockFromCM { id, file_num, data: _, compressed, conn_id } => {
-                                let raw_data = stream.next_raw().await?;
-                                tx_from_cm.send(ipc::Data::FileBlockFromCM {
-                                    id,
-                                    file_num,
-                                    data: raw_data.into(),
-                                    compressed,
-                                    conn_id,
-                                })?;
-                            }
-                            _ => {
-                                tx_from_cm.send(data)?;
-                            }
-                        }
-                    }
-                    _ => {}
+        match reader.next().await {
+            Err(err) => {
+                return Err(err.into());
+            }
+            Ok(Some(ipc::Data::ClickTime(_))) => {
+                let ct = CLICK_TIME.load(Ordering::SeqCst);
+                if tx_reply.send(ipc::Data::ClickTime(ct)).is_err() {
+                    bail!("expected");
                 }
             }
+            // FileBlockFromCM: data is always sent separately via send_raw.
+            // The data field has #[serde(skip)], so it's empty after deserialization.
+            // Read the raw data bytes following this message.
+            //
+            // Note: Empty data (for empty files) is correctly handled. BytesCodec with
+            // raw=false adds a length prefix, so next_raw() returns empty BytesMut for
+            // zero-length frames. This mirrors the WriteBlock pattern below.
+            Ok(Some(ipc::Data::FileBlockFromCM {
+                id,
+                file_num,
+                data: _,
+                compressed,
+                conn_id,
+            })) => {
+                let raw_data = reader.next_raw().await?;
+                if tx_from_cm
+                    .send(ipc::Data::FileBlockFromCM {
+                        id,
+                        file_num,
+                        data: raw_data.into(),
+                        compressed,
+                        conn_id,
+                    })
+                    .is_err()
+                {
+                    bail!("expected");
+                }
+            }
+            Ok(Some(data)) => {
+                if tx_from_cm.send(data).is_err() {
+                    bail!("expected");
+                }
+            }
+            Ok(None) => {}
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn ipc_cm_writer_loop<T>(
+    mut writer: crate::ipc::ConnectionWriterTmpl<T>,
+    mut rx_to_cm: mpsc::UnboundedReceiver<ipc::Data>,
+    mut rx_reply: mpsc::UnboundedReceiver<ipc::Data>,
+) -> ResultType<()>
+where
+    T: hbb_common::tokio::io::AsyncRead + hbb_common::tokio::io::AsyncWrite + Unpin,
+{
+    let mut rx_reply_open = true;
+    loop {
+        tokio::select! {
             res = rx_to_cm.recv() => {
                 match res {
                     Some(data) => {
@@ -6998,15 +7054,28 @@ async fn start_ipc(
                             file_num,
                             data,
                             compressed}) = data {
-                                stream.send(&Data::FS(ipc::FS::WriteBlock{id, file_num, data: Bytes::new(), compressed})).await?;
-                                stream.send_raw(data).await?;
+                                writer
+                                    .send(&Data::FS(ipc::FS::WriteBlock {
+                                        id,
+                                        file_num,
+                                        data: Bytes::new(),
+                                        compressed,
+                                    }))
+                                    .await?;
+                                writer.send_raw(data).await?;
                         } else {
-                            stream.send(&data).await?;
+                            writer.send(&data).await?;
                         }
                     }
                     None => {
                         bail!("expected");
                     }
+                }
+            }
+            res = rx_reply.recv(), if rx_reply_open => {
+                match res {
+                    Some(data) => writer.send(&data).await?,
+                    None => rx_reply_open = false,
                 }
             }
         }

@@ -1716,6 +1716,85 @@ pub struct ConnectionTmpl<T> {
 }
 
 pub type Connection = ConnectionTmpl<Conn>;
+/// Read half of a split IPC connection (see [`ConnectionTmpl::into_split`]).
+pub type ConnectionReader = ConnectionReaderTmpl<Conn>;
+/// Write half of a split IPC connection (see [`ConnectionTmpl::into_split`]).
+pub type ConnectionWriter = ConnectionWriterTmpl<Conn>;
+
+/// Read half of an IPC connection whose writes are moved to a separate task.
+///
+/// A task that reads and writes the same full-duplex pipe in one `select!` can deadlock:
+/// its `send().await` blocks when the peer is not reading, while the peer is blocked on its
+/// own `send()` waiting for us to read. Splitting the stream gives the read direction its
+/// own task that never waits on a write.
+pub struct ConnectionReaderTmpl<T> {
+    inner: hbb_common::futures_util::stream::SplitStream<Framed<T, BytesCodec>>,
+}
+
+/// Write half of a split IPC connection.
+pub struct ConnectionWriterTmpl<T> {
+    inner: hbb_common::futures_util::stream::SplitSink<Framed<T, BytesCodec>, Bytes>,
+}
+
+impl<T> ConnectionTmpl<T>
+where
+    T: AsyncRead + AsyncWrite + std::marker::Unpin,
+{
+    pub fn into_split(self) -> (ConnectionReaderTmpl<T>, ConnectionWriterTmpl<T>) {
+        let (sink, stream) = self.inner.split();
+        (
+            ConnectionReaderTmpl { inner: stream },
+            ConnectionWriterTmpl { inner: sink },
+        )
+    }
+}
+
+impl<T> ConnectionReaderTmpl<T>
+where
+    T: AsyncRead + AsyncWrite + std::marker::Unpin,
+{
+    pub async fn next(&mut self) -> ResultType<Option<Data>> {
+        match self.inner.next().await {
+            Some(res) => {
+                let bytes = res?;
+                if let Ok(s) = std::str::from_utf8(&bytes) {
+                    if let Ok(data) = serde_json::from_str::<Data>(s) {
+                        return Ok(Some(data));
+                    }
+                }
+                return Ok(None);
+            }
+            _ => {
+                bail!("reset by the peer");
+            }
+        }
+    }
+
+    pub async fn next_raw(&mut self) -> ResultType<bytes::BytesMut> {
+        match self.inner.next().await {
+            Some(Ok(res)) => Ok(res),
+            _ => {
+                bail!("reset by the peer");
+            }
+        }
+    }
+}
+
+impl<T> ConnectionWriterTmpl<T>
+where
+    T: AsyncRead + AsyncWrite + std::marker::Unpin,
+{
+    pub async fn send(&mut self, data: &Data) -> ResultType<()> {
+        let v = serde_json::to_vec(data)?;
+        self.inner.send(bytes::Bytes::from(v)).await?;
+        Ok(())
+    }
+
+    pub async fn send_raw(&mut self, data: Bytes) -> ResultType<()> {
+        self.inner.send(data).await?;
+        Ok(())
+    }
+}
 
 impl<T> ConnectionTmpl<T>
 where
